@@ -11,9 +11,9 @@
       "Bash(go get:*)",
       "Bash(go build:*)",
       "Bash(go doc:*)",
-      "Bash(./claw-signup serve:*)",
+      "Bash(./claw-console serve:*)",
       "Bash(curl:*)",
-      "Bash(pkill -f \"claw-signup serve\")",
+      "Bash(pkill -f \"claw-console serve\")",
       "Bash(pkill -f \"vite\")",
       "Bash(git add:*)",
       "Bash(make build:*)",
@@ -26,7 +26,7 @@
       "Bash(docker stop:*)",
       "Bash(docker rm:*)",
       "Bash(python3 -c 'import yaml; yaml.safe_load\\(open\\('\\\\''__TRACKED_VAR__'\\\\''\\)\\)')",
-      "Bash(cat /Users/xcoulon/code/go/src/github.com/xcoulon/claw-signup/config/*.yaml)",
+      "Bash(cat /Users/xcoulon/code/go/src/github.com/xcoulon/claw-console/config/*.yaml)",
       "Bash(kubectl apply:*)",
       "Bash(oc whoami:*)",
       "Bash(kubectl kustomize:*)",
@@ -38,7 +38,8 @@
       "Bash(openspec help *)",
       "Bash(openspec sync *)",
       "Bash(openspec spec *)",
-      "Bash(openspec sync-specs *)"
+      "Bash(openspec sync-specs *)",
+      "Bash(go clean *)"
     ]
   }
 }
