@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useRef, useEffect, type FormEvent } from 'react';
 import {
   Form,
   FormGroup,
@@ -6,6 +6,7 @@ import {
   Button,
   Alert,
   AlertActionCloseButton,
+  Spinner,
 } from '@patternfly/react-core';
 
 // Configuration form using PatternFly Form components
@@ -22,12 +23,102 @@ export const ConfigurationForm = () => {
   // Success notification state
   const [showSuccess, setShowSuccess] = useState(false);
 
-  const handleSubmit = (event: FormEvent) => {
+  // API integration state
+  const [isLoading, setIsLoading] = useState(false);
+  const [provisioningUrl, setProvisioningUrl] = useState('');
+  const [submissionError, setSubmissionError] = useState('');
+
+  // Polling interval reference for cleanup
+  const pollingIntervalRef = useRef<number | null>(null);
+  const pollCountRef = useRef(0);
+
+  // Cleanup polling interval on component unmount
+  useEffect(() => {
+    return () => {
+      if (pollingIntervalRef.current !== null) {
+        clearInterval(pollingIntervalRef.current);
+        pollingIntervalRef.current = null;
+      }
+    };
+  }, []);
+
+  // Poll status endpoint and handle response
+  const pollStatus = async () => {
+    pollCountRef.current += 1;
+
+    // Safety timeout: 5 minutes = 300 polls
+    if (pollCountRef.current > 300) {
+      if (pollingIntervalRef.current !== null) {
+        clearInterval(pollingIntervalRef.current);
+        pollingIntervalRef.current = null;
+      }
+      setIsLoading(false);
+      setSubmissionError('Provisioning timeout exceeded (5 minutes). Please check status manually.');
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/claw/${instanceName}/status`);
+
+      if (response.status === 200) {
+        // Provisioning complete
+        const data = await response.json();
+
+        if (pollingIntervalRef.current !== null) {
+          clearInterval(pollingIntervalRef.current);
+          pollingIntervalRef.current = null;
+        }
+
+        if (data.url) {
+          setProvisioningUrl(data.url);
+          setIsLoading(false);
+        } else {
+          // Missing URL in response - treat as error
+          setIsLoading(false);
+          setSubmissionError('Provisioning completed but workspace URL is missing. Please contact support.');
+        }
+      } else if (response.status === 202) {
+        // Still provisioning - continue polling (no action needed)
+      } else {
+        // Error status (4xx, 5xx)
+        if (pollingIntervalRef.current !== null) {
+          clearInterval(pollingIntervalRef.current);
+          pollingIntervalRef.current = null;
+        }
+        setIsLoading(false);
+        setSubmissionError(`Provisioning failed with status ${response.status}. Please try again.`);
+      }
+    } catch (error) {
+      // Network error
+      if (pollingIntervalRef.current !== null) {
+        clearInterval(pollingIntervalRef.current);
+        pollingIntervalRef.current = null;
+      }
+      setIsLoading(false);
+      setSubmissionError('Network error while checking provisioning status. Please try again.');
+    }
+  };
+
+  // Start polling the status endpoint every 1 second
+  const startPolling = () => {
+    pollCountRef.current = 0;
+    pollingIntervalRef.current = window.setInterval(pollStatus, 1000);
+  };
+
+  // Navigate to provisioned workspace URL
+  const handleNavigation = () => {
+    if (provisioningUrl) {
+      window.open(provisioningUrl, '_blank');
+    }
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
 
     // Reset errors
     setInstanceNameError('');
     setApiKeyError('');
+    setSubmissionError('');
 
     // Validate required fields
     let hasError = false;
@@ -46,17 +137,52 @@ export const ConfigurationForm = () => {
       return;
     }
 
-    // Form is valid - log values and show success message
-    console.log('Configuration submitted:', {
-      instanceName: instanceName.trim(),
-      apiKey: apiKey.trim(),
-    });
+    // Set loading state
+    setIsLoading(true);
 
-    setShowSuccess(true);
+    try {
+      // Send POST request to backend API
+      const response = await fetch('/api/claw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          instanceName: instanceName.trim(),
+          apiKey: apiKey.trim(),
+        }),
+      });
+
+      if (response.status === 202) {
+        // Accepted - start polling for status
+        startPolling();
+      } else {
+        // Non-202 response - treat as error
+        const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+        setIsLoading(false);
+        setSubmissionError(errorData.error || `Request failed with status ${response.status}`);
+      }
+    } catch (error) {
+      // Network error
+      setIsLoading(false);
+      setSubmissionError('Network error. Please check your connection and try again.');
+    }
   };
 
   return (
     <div style={{ maxWidth: '600px' }}>
+      {/* PatternFly Alert for submission errors with dismiss action */}
+      {submissionError && (
+        <Alert
+          variant="danger"
+          title="Error"
+          actionClose={<AlertActionCloseButton onClose={() => setSubmissionError('')} />}
+          style={{ marginBottom: '1rem' }}
+        >
+          {submissionError}
+        </Alert>
+      )}
+
       {/* PatternFly Alert for success feedback with dismiss action */}
       {showSuccess && (
         <Alert
@@ -113,8 +239,14 @@ export const ConfigurationForm = () => {
           )}
         </FormGroup>
 
-        <Button type="submit" variant="primary">
-          Submit
+        <Button
+          type={provisioningUrl ? 'button' : 'submit'}
+          variant="primary"
+          isDisabled={isLoading}
+          onClick={provisioningUrl ? handleNavigation : undefined}
+          icon={isLoading ? <Spinner size="md" /> : undefined}
+        >
+          {isLoading ? 'Processing' : provisioningUrl ? 'Go to OpenClaw UI' : 'Submit'}
         </Button>
       </Form>
     </div>
