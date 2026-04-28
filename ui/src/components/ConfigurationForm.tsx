@@ -12,9 +12,11 @@ import {
 // Handles client-side validation and displays success feedback
 export const ConfigurationForm = () => {
   // Form field values
+  const [instanceName, setInstanceName] = useState('instance');
   const [apiKey, setApiKey] = useState('');
 
   // Validation error messages
+  const [instanceNameError, setInstanceNameError] = useState('');
   const [apiKeyError, setApiKeyError] = useState('');
 
   // Success notification state
@@ -24,10 +26,16 @@ export const ConfigurationForm = () => {
     event.preventDefault();
 
     // Reset errors
+    setInstanceNameError('');
     setApiKeyError('');
 
     // Validate required fields
     let hasError = false;
+
+    if (!instanceName.trim()) {
+      setInstanceNameError('Instance Name is required');
+      hasError = true;
+    }
 
     if (!apiKey.trim()) {
       setApiKeyError('Gemini API Key is required');
@@ -40,6 +48,7 @@ export const ConfigurationForm = () => {
 
     // Form is valid - log values and show success message
     console.log('Configuration submitted:', {
+      instanceName: instanceName.trim(),
       apiKey: apiKey.trim(),
     });
 
@@ -61,6 +70,28 @@ export const ConfigurationForm = () => {
       )}
 
       <Form onSubmit={handleSubmit}>
+        <FormGroup
+          label="Instance Name"
+          isRequired
+          fieldId="instanceName"
+        >
+          <TextInput
+            isRequired
+            type="text"
+            id="instanceName"
+            name="instanceName"
+            value={instanceName}
+            onChange={(_event, value) => setInstanceName(value)}
+            validated={instanceNameError ? 'error' : 'default'}
+            isDisabled
+          />
+          {instanceNameError && (
+            <div style={{ color: 'var(--pf-v6-global--danger-color--100)', fontSize: '0.875rem', marginTop: '0.25rem' }}>
+              {instanceNameError}
+            </div>
+          )}
+        </FormGroup>
+
         <FormGroup
           label="Gemini API Key"
           isRequired

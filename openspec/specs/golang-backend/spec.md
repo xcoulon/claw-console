@@ -89,3 +89,19 @@ The backend configuration API SHALL accept only the Gemini API Key in the reques
 - **WHEN** a configuration request includes a namespace field in the payload
 - **THEN** the backend SHALL ignore the namespace field and use the environment variable value instead
 
+### Requirement: Status endpoint uses instance name parameter
+The backend SHALL expose the status endpoint at `/api/claw/:instanceName/status` where `:instanceName` is the Claw instance name from the configuration request.
+
+#### Scenario: Status query with valid instance name succeeds
+- **WHEN** a GET request is made to `/api/claw/{instanceName}/status` with a valid instance name
+- **THEN** the system SHALL return the provisioning status for that instance
+
+#### Scenario: Status query validates instance name format
+- **WHEN** a GET request is made to `/api/claw/{instanceName}/status` with an invalid instance name
+- **THEN** the system SHALL return HTTP 400 with a validation error message
+
+#### Scenario: Status response uses instance name identifier
+- **WHEN** a status query succeeds
+- **THEN** the response SHALL include the instance name as the identifier
+- **THEN** the instance name is the stable identifier across server restarts
+

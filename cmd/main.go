@@ -90,8 +90,8 @@ func runServer(cmd *cobra.Command, args []string) {
 	// Register POST /api/claw route
 	e.POST("/api/claw", configurationHandler.HandleClaw)
 
-	// Register GET /api/claw/:id/status route
-	e.GET("/api/claw/:id/status", configurationHandler.HandleStatus)
+	// Register GET /api/claw/:instanceName/status route
+	e.GET("/api/claw/:instanceName/status", configurationHandler.HandleStatus)
 
 	// Health check endpoint
 	e.GET("/health", func(c *echo.Context) error {

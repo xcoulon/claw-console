@@ -11,7 +11,6 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/xcoulon/claw-console/internal/k8s"
-	"github.com/xcoulon/claw-console/internal/tracking"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -28,15 +27,7 @@ func newTestHandler(namespace string) *ConfigurationHandler {
 	return NewConfigurationHandler(k8sClient, namespace)
 }
 
-func resetTracking() {
-	// Access package-level variables from tracking package
-	// This is a bit of a hack, but necessary for testing
-	// In production code, we might want to add a Reset() function to the tracking package
-	tracking.RecordSignup("__reset__")
-}
-
 func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
-	resetTracking()
 	namespace := "test-partial-secret"
 	handler := newTestHandler(namespace)
 
@@ -45,7 +36,7 @@ func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -58,21 +49,14 @@ func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 
 	// Verify response - should reconcile by creating missing Claw CR
 	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), "signupId")
+	assert.Contains(t, rec.Body.String(), "instanceName")
 
 	// Verify missing Claw CR was created
 	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace)
 	assert.True(t, clawExists, "Claw CR should be created during reconciliation")
-
-	// Verify tracking entry was reconstructed
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists, "Tracking entry should be reconstructed")
-	assert.NotNil(t, signup)
-	assert.Equal(t, namespace, signup.Namespace)
 }
 
 func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
-	resetTracking()
 	namespace := "test-partial-claw"
 	handler := newTestHandler(namespace)
 
@@ -81,7 +65,7 @@ func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -94,21 +78,14 @@ func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 
 	// Verify response - should reconcile by creating missing Secret
 	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), "signupId")
+	assert.Contains(t, rec.Body.String(), "instanceName")
 
 	// Verify missing Secret was created
 	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace)
 	assert.True(t, secretExists, "Secret should be created during reconciliation")
-
-	// Verify tracking entry was reconstructed
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists, "Tracking entry should be reconstructed")
-	assert.NotNil(t, signup)
-	assert.Equal(t, namespace, signup.Namespace)
 }
 
 func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
-	resetTracking()
 	namespace := "test-partial-idempotency"
 	handler := newTestHandler(namespace)
 
@@ -118,7 +95,7 @@ func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 
 	// First request - should reconcile
-	reqBody := `{"apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
 	req1 := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req1.Header.Set("Content-Type", "application/json")
 	rec1 := httptest.NewRecorder()
@@ -129,12 +106,7 @@ func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, http.StatusAccepted, rec1.Code)
 
-	// Get the signup ID from first request
-	signup1, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists)
-	signupID1 := signup1.ID
-
-	// Second request - should return same signup ID (idempotent)
+	// Second request - should return same instance name (idempotent)
 	req2 := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req2.Header.Set("Content-Type", "application/json")
 	rec2 := httptest.NewRecorder()
@@ -144,24 +116,22 @@ func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, http.StatusAccepted, rec2.Code)
 
-	// Verify same signup ID is returned
-	signup2, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists)
-	assert.Equal(t, signupID1, signup2.ID, "Subsequent requests should return same signup ID")
+	// Verify both responses contain the same instance name
+	assert.Contains(t, rec1.Body.String(), `"instanceName":"instance"`)
+	assert.Contains(t, rec2.Body.String(), `"instanceName":"instance"`)
 }
 
-func TestHandleClaw_BothResourcesExist_ReconstructsTracking(t *testing.T) {
-	resetTracking()
-	namespace := "test-reconstruct"
+func TestHandleClaw_BothResourcesExist_Idempotent(t *testing.T) {
+	namespace := "test-both-exist"
 	handler := newTestHandler(namespace)
 
-	// Setup: Create both secret and Claw CRD (simulating existing resources after restart)
+	// Setup: Create both secret and Claw CRD (simulating existing resources)
 	ctx := context.Background()
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -172,26 +142,19 @@ func TestHandleClaw_BothResourcesExist_ReconstructsTracking(t *testing.T) {
 	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
-	// Verify response
+	// Verify response (idempotent - succeeds even when resources already exist)
 	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), "signupId")
-
-	// Verify tracking entry was reconstructed
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists, "Tracking entry should be reconstructed")
-	assert.NotNil(t, signup)
-	assert.Equal(t, namespace, signup.Namespace)
+	assert.Contains(t, rec.Body.String(), "instanceName")
 }
 
 func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
-	resetTracking()
 	namespace := "test-new"
 	handler := newTestHandler(namespace)
 
 	// Setup: No existing resources
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -204,7 +167,7 @@ func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 
 	// Verify response
 	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), "signupId")
+	assert.Contains(t, rec.Body.String(), "instanceName")
 
 	// Verify resources were created
 	ctx := context.Background()
@@ -212,57 +175,14 @@ func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace)
 	assert.True(t, secretExists, "Secret should be created")
 	assert.True(t, clawExists, "Claw should be created")
-
-	// Verify tracking entry was created
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists, "Tracking entry should be created")
-	assert.NotNil(t, signup)
-	assert.Equal(t, namespace, signup.Namespace)
 }
 
-func TestHandleClaw_ExistingTracking_ReturnsExistingID(t *testing.T) {
-	resetTracking()
-	namespace := "test-existing"
+func TestHandleClaw_DuplicateRequest_Idempotent(t *testing.T) {
+	namespace := "test-duplicate"
 	handler := newTestHandler(namespace)
 
-	// Setup: Create an existing tracking entry and resources
+	// Setup: Create resources (simulating previous successful configuration)
 	ctx := context.Background()
-	existingID := tracking.RecordSignup(namespace)
-	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
-	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
-
-	// Create request (retry scenario)
-	// Handler will attempt idempotent provisioning (resources already exist, so no-op)
-	// and preserve the existing tracking ID via ReconstructSignup
-	reqBody := `{"apiKey":"test-api-key"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	e := echo.New()
-	c := e.NewContext(req, rec)
-
-	// Execute
-	err := handler.HandleClaw(c)
-	assert.NoError(t, err)
-
-	// Verify response contains existing ID (idempotent provisioning)
-	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), existingID)
-
-	// Verify same tracking entry is preserved (no duplicate created)
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists)
-	assert.Equal(t, existingID, signup.ID)
-}
-
-func TestHandleClaw_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T) {
-	resetTracking()
-	namespace := "test-duplicate-signup"
-	handler := newTestHandler(namespace)
-
-	// Setup: Create both tracking entry and resources (normal state after successful signup)
-	ctx := context.Background()
-	existingID := tracking.RecordSignup(namespace)
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "original-key")
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
 
@@ -273,83 +193,76 @@ func TestHandleClaw_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T) 
 	assert.True(t, clawExists, "Claw should exist")
 
 	// Create duplicate request (user submits again)
-	reqBody := `{"apiKey":"new-api-key"}`
+	reqBody := `{"instanceName":"instance","apiKey":"new-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	e := echo.New()
 	c := e.NewContext(req, rec)
 
-	// Execute - handler should handle idempotently (no errors, same ID returned)
+	// Execute - handler should handle idempotently (no errors, same instance name returned)
 	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
-	// Verify response is successful with same ID
+	// Verify response is successful with same instance name
 	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), existingID)
+	assert.Contains(t, rec.Body.String(), `"instanceName":"instance"`)
 
 	// Verify resources still exist (idempotent, no duplicate creation)
 	secretExists, _ = handler.k8sClient.SecretExists(ctx, namespace)
 	clawExists, _ = handler.k8sClient.ClawExists(ctx, namespace)
 	assert.True(t, secretExists, "Secret should still exist")
 	assert.True(t, clawExists, "Claw should still exist")
-
-	// Verify tracking entry unchanged (same ID, no duplicate)
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists)
-	assert.Equal(t, existingID, signup.ID, "Same tracking ID should be returned")
 }
 
-func TestHandleClaw_TrackingExistsButResourcesDeleted_RecreatesResources(t *testing.T) {
-	resetTracking()
-	namespace := "test-tracking-no-resources"
+func TestHandleClaw_EmptyInstanceName_ReturnsBadRequest(t *testing.T) {
+	namespace := "test-empty-instance-name"
 	handler := newTestHandler(namespace)
 
-	// Setup: Create tracking entry but NO resources (simulating deletion after initial signup)
-	ctx := context.Background()
-	existingID := tracking.RecordSignup(namespace)
-
-	// Verify resources don't exist initially
-	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace)
-	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace)
-	assert.False(t, secretExists, "Secret should not exist initially")
-	assert.False(t, clawExists, "Claw should not exist initially")
-
-	// Create request (user retrying after resources were deleted)
-	reqBody := `{"apiKey":"test-api-key"}`
+	// Create request with empty instance name
+	reqBody := `{"instanceName":"","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	e := echo.New()
 	c := e.NewContext(req, rec)
 
-	// Execute - handler should recreate missing resources despite tracking entry existing
+	// Execute
 	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
-	// Verify response is successful
-	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), existingID)
+	// Verify response
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "instance name cannot be empty")
+}
 
-	// Verify resources were recreated
-	secretExists, _ = handler.k8sClient.SecretExists(ctx, namespace)
-	clawExists, _ = handler.k8sClient.ClawExists(ctx, namespace)
-	assert.True(t, secretExists, "Secret should be recreated even though tracking exists")
-	assert.True(t, clawExists, "Claw should be recreated even though tracking exists")
+func TestHandleClaw_InvalidInstanceName_ReturnsBadRequest(t *testing.T) {
+	namespace := "test-invalid-instance-name"
+	handler := newTestHandler(namespace)
 
-	// Verify tracking ID is preserved
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists)
-	assert.Equal(t, existingID, signup.ID, "Existing tracking ID should be preserved")
+	// Create request with invalid instance name (contains spaces and special chars)
+	reqBody := `{"instanceName":"my instance!","apiKey":"test-api-key"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	e := echo.New()
+	c := e.NewContext(req, rec)
+
+	// Execute
+	err := handler.HandleClaw(c)
+	assert.NoError(t, err)
+
+	// Verify response
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "instance name can only contain alphanumeric characters")
 }
 
 func TestHandleClaw_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
-	resetTracking()
 	namespace := "test-empty-api-key"
 	handler := newTestHandler(namespace)
 
 	// Create request with empty API key
-	reqBody := `{"apiKey":""}`
+	reqBody := `{"instanceName":"instance","apiKey":""}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -365,50 +278,32 @@ func TestHandleClaw_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "API key cannot be empty")
 }
 
-func TestStatusPolling_AfterReconstruction(t *testing.T) {
-	resetTracking()
-	namespace := "test-status-reconstruct"
+func TestHandleStatus_WithInstanceName(t *testing.T) {
+	namespace := "test-status-polling"
 	handler := newTestHandler(namespace)
 
-	// Setup: Create resources and reconstruct tracking (simulating server restart)
+	// Setup: Create resources
 	ctx := context.Background()
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
 
-	// Reconstruct tracking
-	signupID := tracking.ReconstructSignup(namespace)
-
-	// Verify tracking entry is queryable by ID (required for status polling)
-	signup, exists := tracking.GetSignupStatus(signupID)
-	assert.True(t, exists, "Reconstructed signup should be queryable by ID for status polling")
-	assert.NotNil(t, signup)
-	assert.Equal(t, namespace, signup.Namespace)
-
-	// Verify tracking entry is also queryable by namespace
-	signup, exists = tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists, "Reconstructed signup should be queryable by namespace")
-	assert.NotNil(t, signup)
-	assert.Equal(t, signupID, signup.ID)
-
-	// Verify Kubernetes status can be queried (GetClawStatus should work)
+	// Verify Kubernetes status can be queried
 	status, url, err := handler.k8sClient.GetClawStatus(ctx, namespace)
-	assert.NoError(t, err, "Should be able to query Claw status after reconstruction")
+	assert.NoError(t, err, "Should be able to query Claw status")
 	assert.NotEmpty(t, status, "Status should not be empty")
-	// URL might be empty if Claw is not ready yet, but status should exist
 	_ = url
 }
 
-func TestHandleClaw_ConcurrentRequests_SameNamespace(t *testing.T) {
-	resetTracking()
+func TestHandleClaw_ConcurrentRequests_SameInstance(t *testing.T) {
 	namespace := "test-concurrent"
 	handler := newTestHandler(namespace)
 
 	done := make(chan int, 3)
 
-	// Simulate 3 concurrent signup requests to the same namespace
-	for i := 0; i < 3; i++ {
+	// Simulate 3 concurrent requests with the same instance name
+	for range 3 {
 		go func() {
-			reqBody := `{"apiKey":"test-api-key"}`
+			reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
 			req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
@@ -424,7 +319,7 @@ func TestHandleClaw_ConcurrentRequests_SameNamespace(t *testing.T) {
 
 	// Collect all responses
 	successCount := 0
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		code := <-done
 		// Accept both 202 (success) and 500 (resource already exists race condition)
 		// In concurrent scenarios, some requests may fail due to race conditions,
@@ -436,15 +331,4 @@ func TestHandleClaw_ConcurrentRequests_SameNamespace(t *testing.T) {
 
 	// At least one request should succeed
 	assert.GreaterOrEqual(t, successCount, 1, "At least one concurrent request should succeed")
-
-	// Verify only one tracking entry was created (namespace uniqueness)
-	signup, exists := tracking.GetSignupByNamespace(namespace)
-	assert.True(t, exists, "Tracking entry should exist")
-	assert.NotNil(t, signup)
-
-	// Note: In concurrent scenarios, Kubernetes resource creation may race.
-	// The first request creates resources, subsequent requests may fail with
-	// "already exists" errors or succeed by finding existing resources.
-	// This is expected behavior and demonstrates the need for proper
-	// idempotency at the Kubernetes level as well.
 }

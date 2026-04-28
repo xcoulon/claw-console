@@ -2,14 +2,31 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 
 	"github.com/labstack/echo/v5"
 	"github.com/xcoulon/claw-console/internal/k8s"
 	"github.com/xcoulon/claw-console/internal/models"
-	"github.com/xcoulon/claw-console/internal/tracking"
 )
+
+var (
+	// instanceNamePattern validates instance names (alphanumeric, hyphens, underscores only)
+	instanceNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+)
+
+// validateInstanceName checks if an instance name contains only allowed characters
+func validateInstanceName(instanceName string) error {
+	if instanceName == "" {
+		return fmt.Errorf("instance name cannot be empty")
+	}
+	if !instanceNamePattern.MatchString(instanceName) {
+		return fmt.Errorf("instance name can only contain alphanumeric characters, hyphens, and underscores")
+	}
+	return nil
+}
 
 // ConfigurationHandler wraps the Kubernetes client for Claw configuration operations
 type ConfigurationHandler struct {
@@ -35,6 +52,15 @@ func (h *ConfigurationHandler) HandleClaw(c *echo.Context) error {
 		slog.Error("error parsing request", "error", err)
 		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
 			Error:  "Invalid request format",
+			Status: "error",
+		})
+	}
+
+	// Validate instance name (non-empty check and format)
+	if err := validateInstanceName(req.InstanceName); err != nil {
+		slog.Warn("invalid instance name received", "error", err)
+		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error:  err.Error(),
 			Status: "error",
 		})
 	}
@@ -65,44 +91,41 @@ func (h *ConfigurationHandler) HandleClaw(c *echo.Context) error {
 		})
 	}
 
-	// Reconstruct or create tracking entry
-	signupID := tracking.ReconstructSignup(h.namespace)
-	slog.Info("provisioned Claw resources", "namespace", h.namespace, "signup_id", signupID)
+	slog.Info("provisioned Claw resources", "namespace", h.namespace, "instance_name", req.InstanceName)
 
 	return c.JSON(http.StatusAccepted, models.ClawResponse{
-		SignupID: signupID,
-		Message:  "Configuration request accepted. Your Claw workspace is being provisioned.",
-		Status:   "accepted",
+		InstanceName: req.InstanceName,
+		Message:      "Configuration request accepted. Your Claw workspace is being provisioned.",
+		Status:       "accepted",
 	})
 }
 
-// HandleStatus processes GET requests to the /api/claw/:id/status endpoint
+// HandleStatus processes GET requests to the /api/claw/:instanceName/status endpoint
 func (h *ConfigurationHandler) HandleStatus(c *echo.Context) error {
 	ctx := context.Background()
 
-	// Get configuration ID from URL parameter
-	signupID := c.Param("id")
+	// Get instance name from URL parameter
+	instanceName := c.Param("instanceName")
 
-	if signupID == "" {
+	if instanceName == "" {
 		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error:  "Configuration ID is required",
+			Error:  "Instance name is required",
 			Status: "error",
 		})
 	}
 
-	// Retrieve configuration from tracking store to get namespace
-	signup, exists := tracking.GetSignupStatus(signupID)
-	if !exists {
-		return c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error:  "Configuration request not found",
+	// Validate instance name format
+	if err := validateInstanceName(instanceName); err != nil {
+		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error:  err.Error(),
 			Status: "error",
 		})
 	}
 
 	// Get the Claw instance status and URL from Kubernetes
-	status, url, err := h.k8sClient.GetClawStatus(ctx, signup.Namespace)
+	status, url, err := h.k8sClient.GetClawStatus(ctx, h.namespace)
 	if err != nil {
-		slog.Error("failed to get Claw status", "signup_id", signupID, "error", err)
+		slog.Error("failed to get Claw status", "instance_name", instanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to retrieve provisioning status",
 			Status: "error",
@@ -121,9 +144,9 @@ func (h *ConfigurationHandler) HandleStatus(c *echo.Context) error {
 		httpStatus = http.StatusOK // 200
 		message = "Provisioning completed successfully"
 		if url != "" {
-			slog.Info("including Claw URL in status response", "signup_id", signupID, "url", url)
+			slog.Info("including Claw URL in status response", "instance_name", instanceName, "url", url)
 		} else {
-			slog.Warn("Claw status is completed but URL is missing", "signup_id", signupID)
+			slog.Warn("Claw status is completed but URL is missing", "instance_name", instanceName)
 		}
 	case "failed":
 		httpStatus = http.StatusInternalServerError // 500
@@ -135,9 +158,9 @@ func (h *ConfigurationHandler) HandleStatus(c *echo.Context) error {
 
 	// Build response with URL only when non-empty and status is completed
 	response := models.StatusResponse{
-		SignupID: signup.ID,
-		Status:   status,
-		Message:  message,
+		InstanceName: instanceName,
+		Status:       status,
+		Message:      message,
 	}
 	if status == "completed" && url != "" {
 		response.URL = url
