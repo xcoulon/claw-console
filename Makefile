@@ -1,4 +1,4 @@
-.PHONY: help build-server test run-server run-ui clean build-image push-image deploy dev
+.PHONY: help build-server test run-server run-ui clean build-image push-image deploy dev-setup dev
 
 .DEFAULT_GOAL := help
 GOLANGCI_LINT ?= golangci-lint
@@ -56,18 +56,35 @@ push-image: ## Push container image to registry (use IMG variable to customize t
 	podman push $(IMG)
 	@echo "Image pushed: $(IMG)"
 
-deploy: ## Deploy to cluster with custom image (requires IMG variable)
+deploy: ## Deploy to cluster with custom image and namespace (requires IMG and NAMESPACE variables)
 	@if [ -z "$(IMG)" ]; then \
-		echo "Error: IMG variable is required. Usage: make deploy IMG=<image>"; \
+		echo "Error: IMG variable is required. Usage: make deploy IMG=<image> NAMESPACE=<namespace>"; \
 		exit 1; \
 	fi
-	@echo "Deploying with image: $(IMG)"
+	@if [ -z "$(NAMESPACE)" ]; then \
+		echo "Error: NAMESPACE variable is required. Usage: make deploy IMG=<image> NAMESPACE=<namespace>"; \
+		exit 1; \
+	fi
+	@echo "Deploying with image: $(IMG) to namespace: $(NAMESPACE)"
 	mkdir -p ./tmp/deploy
 	cp -r config/* ./tmp/deploy/
+	cd ./tmp/deploy && kustomize edit set namespace $(NAMESPACE)
 	cd ./tmp/deploy && kustomize edit set image claw-console=$(IMG)
 	kustomize build ./tmp/deploy/ | kubectl apply -f -
 	rm -rf ./tmp/deploy
 	echo "Deployment complete"
+
+dev-setup: ## Build, push, and deploy with git-based tag (requires NAMESPACE variable)
+	@if [ -z "$(NAMESPACE)" ]; then \
+		echo "Error: NAMESPACE variable is required. Usage: make dev-setup NAMESPACE=<namespace>"; \
+		exit 1; \
+	fi
+	$(eval TAG := $(shell git rev-parse --short HEAD)-$(shell date +%s))
+	@echo "Using tag: $(TAG)"
+	@echo "Deploying to namespace: $(NAMESPACE)"
+	$(MAKE) build-image IMG=quay.io/xcoulon/claw-console:$(TAG)
+	$(MAKE) push-image IMG=quay.io/xcoulon/claw-console:$(TAG)
+	$(MAKE) deploy IMG=quay.io/xcoulon/claw-console:$(TAG) NAMESPACE=$(NAMESPACE)
 
 dev: run-server ## Development mode: build and run server
 
