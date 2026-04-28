@@ -1,23 +1,145 @@
-# Claw Console UI - Architecture & Design
+# Claw Console - Architecture & Design
 
-This document provides context for AI assistants working with the Claw Console UI codebase.
+This document provides context for AI assistants working with the Claw Console codebase.
 
 ## Project Overview
 
-Claw Console is a web-based configuration interface built with React, TypeScript, and the PatternFly design system. The application provides a user-friendly way to manage Claw configuration settings.
+Claw Console is a web application for managing Claw instance provisioning in Kubernetes. It consists of:
 
-The UI follows PatternFly's **Page with Vertical Navigation** pattern, which provides a responsive, enterprise-grade layout with masthead, sidebar navigation, and content sections.
+- **Backend**: Go HTTP API server that handles signup requests and manages Kubernetes resources (Secrets and Claw Custom Resources)
+- **Frontend**: React-based web UI built with PatternFly design system, providing a user-friendly configuration interface
+
+The application runs in a Kubernetes cluster, receives user signup requests with API keys, creates necessary Kubernetes resources (Secrets for API keys and Claw CRs for workspace provisioning), and tracks provisioning status.
 
 ## Architecture
 
-### Technology Stack
+### Backend (Go Server)
+
+#### Technology Stack
+
+- **Go 1.25.9**: Modern Go with latest language features
+- **Echo v5**: High-performance HTTP web framework
+- **Cobra**: CLI framework for command structure
+- **controller-runtime**: Kubernetes client library for interacting with CRDs
+- **Claw Operator**: Custom Resource Definition for workspace provisioning
+
+#### Application Structure
+
+```
+cmd/
+  main.go                    - Entry point with Cobra CLI setup
+internal/
+  handlers/
+    signup.go                - HTTP request handlers for signup and status endpoints
+    signup_test.go
+  k8s/
+    client.go                - Kubernetes client wrapper with CRD schema support
+    resources.go             - CRUD operations for Secrets and Claw CRs
+    resources_test.go
+  models/
+    signup.go                - Request/response models for API
+  tracking/
+    signup.go                - In-memory tracking of signup requests
+    signup_test.go
+  logger/
+    logger.go                - Structured JSON logging configuration
+```
+
+#### Key Components
+
+**Main Server (`cmd/main.go`)**
+- Cobra-based CLI with `serve` command
+- Initializes structured JSON logger
+- Reads `NAMESPACE` environment variable (required)
+- Creates Kubernetes in-cluster client
+- Sets up Echo HTTP server with:
+  - CORS middleware (development only)
+  - Request logging middleware
+  - API routes: `POST /api/signup`, `GET /api/signup/:id/status`
+  - Health check: `GET /health`
+  - Static file serving for React UI from `ui/dist`
+- Graceful shutdown with signal handling
+
+**Signup Handler (`internal/handlers/signup.go`)**
+- `HandleSignup`: Processes signup requests
+  - Validates API key (non-empty check)
+  - Creates/ensures Kubernetes Secret exists in target namespace
+  - Creates/ensures Claw CR exists in target namespace
+  - Returns signup ID for status tracking
+- `HandleStatus`: Returns provisioning status
+  - Retrieves Claw CR status from Kubernetes
+  - Returns status (pending/provisioning/completed/failed) and URL when available
+
+**Kubernetes Client (`internal/k8s/client.go` + `resources.go`)**
+- Wraps controller-runtime client with Claw CRD schema
+- Uses in-cluster configuration (service account credentials)
+- Operations:
+  - `EnsureSecret`: Creates Secret with API key (idempotent - ignores AlreadyExists errors)
+  - `EnsureClaw`: Creates Claw CR instance (idempotent - ignores AlreadyExists errors)
+  - `GetClawStatus`: Reads Claw CR status and extracts provisioning state and URL
+
+**Tracking (`internal/tracking/signup.go`)**
+- In-memory store mapping signup IDs to namespace
+- `ReconstructSignup`: Creates tracking entry from namespace
+- `GetSignupStatus`: Retrieves signup metadata by ID
+- Note: In-memory only - does not persist across restarts
+
+**Models (`internal/models/signup.go`)**
+- `SignupRequest`: `{ apiKey: string }`
+- `SignupResponse`: `{ signupId: string, message: string, status: string }`
+- `StatusResponse`: `{ signupId: string, status: string, message: string, url?: string }`
+- `ErrorResponse`: `{ error: string, status: string }`
+
+#### API Endpoints
+
+- `POST /api/signup` - Submit API key, provision workspace
+  - Request: `{ "apiKey": "..." }`
+  - Response (202): `{ "signupId": "...", "message": "...", "status": "accepted" }`
+  - Errors: 400 (invalid/empty API key), 500 (provisioning failure)
+
+- `GET /api/signup/:id/status` - Check provisioning status
+  - Response (202): `{ "signupId": "...", "status": "provisioning", "message": "..." }` (in progress)
+  - Response (200): `{ "signupId": "...", "status": "completed", "message": "...", "url": "..." }` (completed)
+  - Response (500): `{ "signupId": "...", "status": "failed", "message": "..." }` (failed)
+  - Errors: 400 (missing ID), 404 (not found)
+
+- `GET /health` - Health check
+  - Response (200): `{ "status": "ok" }`
+
+#### Environment Variables
+
+- `NAMESPACE` (required): Kubernetes namespace for resource creation
+- `ENV` (optional): Set to "development" to enable CORS for localhost:5173/5174
+- `PORT` (optional): Override via `--port` flag (default: 8080)
+
+#### Deployment Model
+
+- Runs in Kubernetes cluster with in-cluster config
+- Requires service account with permissions to:
+  - Create/get Secrets in target namespace
+  - Create/get/list/watch Claw CRs in target namespace
+- Serves static React UI from `ui/dist` directory
+- Production: Single binary with embedded UI assets
+- Development: CORS-enabled backend, separate Vite dev server for UI
+
+#### Error Handling
+
+- Structured logging with slog (JSON format)
+- HTTP error responses with `ErrorResponse` model
+- Kubernetes errors logged with context (namespace, resource type)
+- Graceful shutdown with 10-second timeout
+- Idempotent operations (ignores AlreadyExists errors)
+
+### Frontend (React UI)
+
+#### Technology Stack
 
 - **React 18**: UI framework with hooks-based component model
 - **TypeScript**: Strict mode enabled for maximum type safety
 - **Vite**: Build tool providing fast HMR and optimized production builds
 - **PatternFly v6**: Enterprise-grade design system with accessible, consistent components
 
-### Build Tool: Vite
+#### Build Tool: Vite
 
 Vite was chosen over Create React App (deprecated) or Next.js (overkill for a simple SPA) for:
 - Fast development server with HMR
@@ -25,7 +147,7 @@ Vite was chosen over Create React App (deprecated) or Next.js (overkill for a si
 - Simple configuration
 - Excellent React and TypeScript support
 
-### Design System: PatternFly
+#### Design System: PatternFly
 
 All UI components use PatternFly React components (`@patternfly/react-core`). This ensures:
 - Consistent, professional appearance
@@ -35,11 +157,11 @@ All UI components use PatternFly React components (`@patternfly/react-core`). Th
 
 **Important**: Always use PatternFly components rather than creating custom equivalents. Check the [PatternFly documentation](https://www.patternfly.org/components) before implementing new features.
 
-### Layout Pattern: Page with Vertical Navigation
+#### Layout Pattern: Page with Vertical Navigation
 
 The application follows PatternFly's [Page with Vertical Navigation](https://www.patternfly.org/components/page/design-guidelines#page-with-vertical-navigation) pattern:
 
-1. **Masthead** - Top header spanning full width
+1. **Masthead** - Top header spanning full width with Red Hat logo
 2. **Vertical Navigation** - Left sidebar with navigation items
 3. **Page Header** - Section with page title
 4. **Body Section** - Main content area
@@ -50,7 +172,32 @@ This pattern provides:
 - Vertical expansion of content areas
 - Professional enterprise appearance
 
-## Component Structure
+### Integration: Backend + Frontend
+
+#### Development Mode
+
+- **Frontend**: Vite dev server on port 5173 (hot reload)
+- **Backend**: Go server on port 8080 with CORS enabled for localhost:5173/5174
+- API calls from frontend to `http://localhost:8080/api/*`
+
+#### Production Mode
+
+- **Build**: `cd ui && npm run build` produces static assets in `ui/dist/`
+- **Server**: Go binary serves static files and API endpoints on single port
+- Routes:
+  - `/api/*` - API endpoints (handled by Go)
+  - `/assets/*` - Static assets (served from `ui/dist/assets`)
+  - `/` and `/*` - React SPA (serves `ui/dist/index.html`)
+
+#### API Integration
+
+Frontend makes HTTP requests to backend:
+- `POST /api/signup` - Submit configuration form
+- `GET /api/signup/:id/status` - Poll provisioning status
+
+Backend returns JSON responses matching models in `internal/models/signup.go`.
+
+## Component Structure (UI)
 
 ### App.tsx
 
@@ -72,7 +219,7 @@ Main application shell using PatternFly's `Page` component following the vertica
   - `isManagedSidebar={true}`: Enables automatic responsive sidebar behavior
 - `Masthead`: Top header with branding and toggle button
   - `MastheadMain`: Main content area of masthead
-  - `MastheadBrand`: Application branding ("DevSandbox - Claw Console")
+  - `MastheadBrand`: Application branding with Red Hat logo
   - `MastheadToggle`: Container for hamburger menu toggle
   - `PageToggleButton`: Hamburger button to collapse/expand sidebar on mobile
 - `PageSidebar`: Collapsible navigation sidebar
@@ -219,7 +366,7 @@ Currently, the submit button:
 
 ### Adding a New Page
 
-1. Create component in `src/components/`
+1. Create component in `ui/src/components/`
 2. Add navigation item in `AppShell.tsx` sidebar NavList
 3. Add conditional rendering in `AppShell.tsx` page header (update Title)
 4. Add conditional rendering in `AppShell.tsx` body section
@@ -256,6 +403,14 @@ Example:
 3. Use PatternFly `FormGroup` + `TextInput` (or appropriate input component)
 4. Display inline error messages below invalid fields
 
+### Adding Backend API Endpoints
+
+1. Define request/response models in `internal/models/`
+2. Create handler function in `internal/handlers/`
+3. Register route in `cmd/main.go` using Echo router
+4. Add Kubernetes operations in `internal/k8s/resources.go` if needed
+5. Write tests in `*_test.go` files
+
 ### Using PatternFly Components
 
 Always check [PatternFly documentation](https://www.patternfly.org/) for:
@@ -268,6 +423,8 @@ Always check [PatternFly documentation](https://www.patternfly.org/) for:
 
 ## Code Conventions
 
+### Frontend (TypeScript/React)
+
 - **File naming**: PascalCase for components (`AppShell.tsx`)
 - **Export style**: Named exports for components (`export const AppShell = ...`)
 - **Event handlers**: Use arrow functions, prefix with `handle` (`handleSubmit`)
@@ -275,9 +432,18 @@ Always check [PatternFly documentation](https://www.patternfly.org/) for:
 - **Props**: Define inline interfaces for component props (when needed)
 - **Type imports**: Use `type` keyword for type-only imports
 
+### Backend (Go)
+
+- **Package naming**: Lowercase, single word (`handlers`, `models`, `k8s`)
+- **File naming**: Lowercase with underscores for tests (`signup_test.go`)
+- **Error handling**: Wrap errors with context using `fmt.Errorf` with `%w`
+- **Logging**: Use structured logging with slog (JSON format)
+- **Testing**: Table-driven tests with subtests
+- **Exports**: Capitalize for exported types/functions, lowercase for internal
+
 ## Common Patterns
 
-### Form Validation
+### Frontend: Form Validation
 
 ```typescript
 const [value, setValue] = useState('');
@@ -296,7 +462,7 @@ const handleSubmit = (event: FormEvent) => {
 };
 ```
 
-### PatternFly Input with Inline Error
+### Frontend: PatternFly Input with Inline Error
 
 ```typescript
 <FormGroup
@@ -324,7 +490,7 @@ const handleSubmit = (event: FormEvent) => {
 </FormGroup>
 ```
 
-### Constrained Content Width
+### Frontend: Constrained Content Width
 
 When content shouldn't span full width (e.g., forms, cards):
 ```typescript
@@ -333,10 +499,37 @@ When content shouldn't span full width (e.g., forms, cards):
 </div>
 ```
 
-## Testing Notes
+### Backend: Idempotent Kubernetes Operations
+
+```go
+func (c *Client) EnsureSecret(ctx context.Context, namespace, apiKey string) error {
+    secret := &corev1.Secret{...}
+    
+    if err := c.Create(ctx, secret); err != nil {
+        if apierrors.IsAlreadyExists(err) {
+            slog.Info("secret already exists, skipping creation")
+            return nil // Idempotent - not an error
+        }
+        return fmt.Errorf("failed to create secret: %w", err)
+    }
+    
+    return nil
+}
+```
+
+### Backend: Structured Logging
+
+```go
+slog.Info("resource created", "namespace", namespace, "name", name)
+slog.Error("operation failed", "error", err, "context", value)
+```
+
+## Testing
+
+### Frontend Testing
 
 Manual testing checklist for new features:
-1. Start dev server: `npm run dev`
+1. Start dev server: `cd ui && npm run dev`
 2. Test functionality in browser at `http://localhost:5173/`
 3. Test responsive behavior (resize browser, check mobile view)
 4. Test sidebar collapse/expand with hamburger menu
@@ -345,7 +538,24 @@ Manual testing checklist for new features:
 
 No automated tests exist yet. Consider adding Vitest + React Testing Library in the future.
 
+### Backend Testing
+
+Run tests:
+```bash
+go test ./...
+go test -v ./internal/handlers  # Verbose output
+go test -race ./...             # Race detector
+```
+
+Test patterns:
+- Table-driven tests with subtests
+- Mock Kubernetes client for handler tests
+- Test both success and error paths
+- Verify idempotent behavior
+
 ## Common Pitfalls
+
+### Frontend
 
 1. **Don't constrain root width**: PatternFly Page needs full width to work correctly
 2. **Import order matters**: PatternFly CSS must load before local CSS
@@ -353,10 +563,19 @@ No automated tests exist yet. Consider adding Vitest + React Testing Library in 
 4. **Check PatternFly v6 docs**: Prop names may differ from older versions
 5. **Don't override PatternFly styles unnecessarily**: Use component props and variants first
 
+### Backend
+
+1. **Don't forget NAMESPACE env var**: Required for resource creation, will exit if missing
+2. **Use in-cluster config**: Client expects to run in Kubernetes with service account
+3. **Handle AlreadyExists**: Kubernetes Create operations should be idempotent
+4. **Structured logging**: Use slog with field-value pairs, not plain strings
+5. **Graceful shutdown**: Always handle signals for clean shutdown
+
 ## Future Enhancements
 
 Documented for future reference:
-- Backend API integration for configuration persistence
+
+### Frontend
 - User authentication and authorization
 - React Router for multi-page navigation
 - State management library (Redux, Zustand) as app grows
@@ -364,12 +583,47 @@ Documented for future reference:
 - Error boundary for runtime error handling
 - Loading states and error states for async operations
 - Additional configuration pages and settings
+- Real-time status updates (WebSocket or polling)
+
+### Backend
+- Persistent tracking store (database or ConfigMap)
+- Authentication and authorization middleware
+- Rate limiting for signup endpoint
+- Metrics and observability (Prometheus)
+- OpenAPI/Swagger documentation
+- Batch operations support
+- Webhook notifications for provisioning events
+- Multi-namespace support
 
 ## Key Design Decisions
 
-Refer to `openspec/changes/claw-console-ui/design.md` in the parent repository for detailed design decisions including:
-- Why Vite over other build tools
-- Why PatternFly v6
-- Form handling approach
-- Project structure rationale
-- Trade-offs and risks
+### Why Echo v5?
+- High performance HTTP router
+- Middleware ecosystem (CORS, logging, recovery)
+- Simple API with minimal magic
+- Good balance between features and simplicity
+
+### Why controller-runtime client?
+- Native support for Custom Resource Definitions
+- Consistent with Kubernetes operator patterns
+- Better type safety than client-go dynamic client
+- Familiar to Kubernetes ecosystem developers
+
+### Why in-memory tracking?
+- Simple for MVP with single replica
+- No external dependencies (database, Redis)
+- Fast lookups for status queries
+- Future: Migrate to persistent store for HA deployments
+
+### Why Vite over Next.js?
+- Simple SPA doesn't need SSR/SSG
+- Faster dev server with instant HMR
+- Smaller bundle size
+- Backend already serves API, no need for Next.js API routes
+
+### Why PatternFly v6?
+- Enterprise-grade design system
+- Built-in accessibility compliance
+- Red Hat branding alignment
+- Comprehensive component library
+- Responsive patterns out of the box
