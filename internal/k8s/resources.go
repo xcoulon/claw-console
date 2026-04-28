@@ -229,11 +229,10 @@ func (c *Client) GetClawStatus(ctx context.Context, namespace string) (status st
 	// Check status conditions for type=Ready with status=True
 	for _, condition := range claw.Status.Conditions {
 		if condition.Type == "Ready" {
-			if condition.Status == metav1.ConditionTrue {
-				// Extract URL from Claw .Status.URL field when status is completed
+			switch condition.Status {
+			case metav1.ConditionTrue:
 				return "completed", claw.Status.URL, nil
-			} else if condition.Status == metav1.ConditionFalse {
-				// Check if it's failed or still provisioning
+			case metav1.ConditionFalse:
 				if condition.Reason == "Failed" {
 					return "failed", "", nil
 				}
