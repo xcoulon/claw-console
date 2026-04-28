@@ -70,7 +70,7 @@ func runServer(cmd *cobra.Command, args []string) {
 	slog.Info("kubernetes client initialized successfully")
 
 	// Initialize handlers with Kubernetes client and namespace
-	signupHandler := handlers.NewSignupHandler(k8sClient, namespace)
+	configurationHandler := handlers.NewConfigurationHandler(k8sClient, namespace)
 
 	// Initialize Echo instance
 	e := echo.New()
@@ -87,11 +87,11 @@ func runServer(cmd *cobra.Command, args []string) {
 	// Add request logging middleware
 	e.Use(middleware.RequestLogger())
 
-	// Register POST /api/signup route
-	e.POST("/api/signup", signupHandler.HandleSignup)
+	// Register POST /api/claw route
+	e.POST("/api/claw", configurationHandler.HandleClaw)
 
-	// Register GET /api/signup/:id/status route
-	e.GET("/api/signup/:id/status", signupHandler.HandleStatus)
+	// Register GET /api/claw/:id/status route
+	e.GET("/api/claw/:id/status", configurationHandler.HandleStatus)
 
 	// Health check endpoint
 	e.GET("/health", func(c *echo.Context) error {

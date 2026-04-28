@@ -30,7 +30,7 @@ func (h *SignupHandler) HandleSignup(c *echo.Context) error {
 	ctx := context.Background()
 
 	// Parse JSON request body
-	var req models.SignupRequest
+	var req models.ClawRequest
 	if err := c.Bind(&req); err != nil {
 		slog.Error("error parsing request", "error", err)
 		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
@@ -69,7 +69,7 @@ func (h *SignupHandler) HandleSignup(c *echo.Context) error {
 	signupID := tracking.ReconstructSignup(h.namespace)
 	slog.Info("provisioned resources and recorded signup", "namespace", h.namespace, "signup_id", signupID)
 
-	return c.JSON(http.StatusAccepted, models.SignupResponse{
+	return c.JSON(http.StatusAccepted, models.ClawResponse{
 		SignupID: signupID,
 		Message:  "Signup request accepted. Your workspace is being provisioned.",
 		Status:   "accepted",

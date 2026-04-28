@@ -6,10 +6,10 @@ This document provides context for AI assistants working with the Claw Console c
 
 Claw Console is a web application for managing Claw instance provisioning in Kubernetes. It consists of:
 
-- **Backend**: Go HTTP API server that handles signup requests and manages Kubernetes resources (Secrets and Claw Custom Resources)
+- **Backend**: Go HTTP API server that handles Claw configuration requests and manages Kubernetes resources (Secrets and Claw Custom Resources)
 - **Frontend**: React-based web UI built with PatternFly design system, providing a user-friendly configuration interface
 
-The application runs in a Kubernetes cluster, receives user signup requests with API keys, creates necessary Kubernetes resources (Secrets for API keys and Claw CRs for workspace provisioning), and tracks provisioning status.
+The application runs in a Kubernetes cluster, receives user Claw configuration requests with API keys, creates necessary Kubernetes resources (Secrets for API keys and Claw CRs for workspace provisioning), and tracks provisioning status.
 
 ## Architecture
 
@@ -30,8 +30,8 @@ cmd/
   main.go                    - Entry point with Cobra CLI setup
 internal/
   handlers/
-    signup.go                - HTTP request handlers for signup and status endpoints
-    signup_test.go
+    configuration.go         - HTTP request handlers for Claw configuration and status endpoints
+    configuration_test.go
   k8s/
     client.go                - Kubernetes client wrapper with CRD schema support
     resources.go             - CRUD operations for Secrets and Claw CRs
@@ -39,7 +39,7 @@ internal/
   models/
     signup.go                - Request/response models for API
   tracking/
-    signup.go                - In-memory tracking of signup requests
+    signup.go                - In-memory tracking of configuration requests
     signup_test.go
   logger/
     logger.go                - Structured JSON logging configuration
@@ -55,17 +55,17 @@ internal/
 - Sets up Echo HTTP server with:
   - CORS middleware (development only)
   - Request logging middleware
-  - API routes: `POST /api/signup`, `GET /api/signup/:id/status`
+  - API routes: `POST /api/claw`, `GET /api/claw/:id/status`
   - Health check: `GET /health`
   - Static file serving for React UI from `ui/dist`
 - Graceful shutdown with signal handling
 
-**Signup Handler (`internal/handlers/signup.go`)**
-- `HandleSignup`: Processes signup requests
+**Configuration Handler (`internal/handlers/configuration.go`)**
+- `HandleClaw`: Processes Claw configuration requests
   - Validates API key (non-empty check)
   - Creates/ensures Kubernetes Secret exists in target namespace
   - Creates/ensures Claw CR exists in target namespace
-  - Returns signup ID for status tracking
+  - Returns configuration ID for status tracking
 - `HandleStatus`: Returns provisioning status
   - Retrieves Claw CR status from Kubernetes
   - Returns status (pending/provisioning/completed/failed) and URL when available
@@ -79,25 +79,25 @@ internal/
   - `GetClawStatus`: Reads Claw CR status and extracts provisioning state and URL
 
 **Tracking (`internal/tracking/signup.go`)**
-- In-memory store mapping signup IDs to namespace
+- In-memory store mapping configuration IDs to namespace
 - `ReconstructSignup`: Creates tracking entry from namespace
-- `GetSignupStatus`: Retrieves signup metadata by ID
+- `GetSignupStatus`: Retrieves configuration metadata by ID
 - Note: In-memory only - does not persist across restarts
 
 **Models (`internal/models/signup.go`)**
-- `SignupRequest`: `{ apiKey: string }`
-- `SignupResponse`: `{ signupId: string, message: string, status: string }`
+- `ClawRequest`: `{ apiKey: string }`
+- `ClawResponse`: `{ signupId: string, message: string, status: string }`
 - `StatusResponse`: `{ signupId: string, status: string, message: string, url?: string }`
 - `ErrorResponse`: `{ error: string, status: string }`
 
 #### API Endpoints
 
-- `POST /api/signup` - Submit API key, provision workspace
+- `POST /api/claw` - Submit API key, provision workspace
   - Request: `{ "apiKey": "..." }`
   - Response (202): `{ "signupId": "...", "message": "...", "status": "accepted" }`
   - Errors: 400 (invalid/empty API key), 500 (provisioning failure)
 
-- `GET /api/signup/:id/status` - Check provisioning status
+- `GET /api/claw/:id/status` - Check provisioning status
   - Response (202): `{ "signupId": "...", "status": "provisioning", "message": "..." }` (in progress)
   - Response (200): `{ "signupId": "...", "status": "completed", "message": "...", "url": "..." }` (completed)
   - Response (500): `{ "signupId": "...", "status": "failed", "message": "..." }` (failed)
@@ -192,8 +192,8 @@ This pattern provides:
 #### API Integration
 
 Frontend makes HTTP requests to backend:
-- `POST /api/signup` - Submit configuration form
-- `GET /api/signup/:id/status` - Poll provisioning status
+- `POST /api/claw` - Submit configuration form
+- `GET /api/claw/:id/status` - Poll provisioning status
 
 Backend returns JSON responses matching models in `internal/models/signup.go`.
 
@@ -435,7 +435,7 @@ Always check [PatternFly documentation](https://www.patternfly.org/) for:
 ### Backend (Go)
 
 - **Package naming**: Lowercase, single word (`handlers`, `models`, `k8s`)
-- **File naming**: Lowercase with underscores for tests (`signup_test.go`)
+- **File naming**: Lowercase with underscores for tests (`configuration_test.go`)
 - **Error handling**: Wrap errors with context using `fmt.Errorf` with `%w`
 - **Logging**: Use structured logging with slog (JSON format)
 - **Testing**: Table-driven tests with subtests
@@ -588,7 +588,7 @@ Documented for future reference:
 ### Backend
 - Persistent tracking store (database or ConfigMap)
 - Authentication and authorization middleware
-- Rate limiting for signup endpoint
+- Rate limiting for configuration endpoint
 - Metrics and observability (Prometheus)
 - OpenAPI/Swagger documentation
 - Batch operations support

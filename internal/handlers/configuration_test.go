@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func newTestHandler(namespace string) *SignupHandler {
+func newTestHandler(namespace string) *ConfigurationHandler {
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
 	_ = clawv1alpha1.AddToScheme(scheme)
@@ -25,7 +25,7 @@ func newTestHandler(namespace string) *SignupHandler {
 	fakeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
 	k8sClient := &k8s.Client{Client: fakeClient}
 
-	return NewSignupHandler(k8sClient, namespace)
+	return NewConfigurationHandler(k8sClient, namespace)
 }
 
 func resetTracking() {
@@ -35,7 +35,7 @@ func resetTracking() {
 	tracking.RecordSignup("__reset__")
 }
 
-func TestHandleSignup_PartialState_OnlySecretExists(t *testing.T) {
+func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 	resetTracking()
 	namespace := "test-partial-secret"
 	handler := newTestHandler(namespace)
@@ -53,7 +53,7 @@ func TestHandleSignup_PartialState_OnlySecretExists(t *testing.T) {
 	c := e.NewContext(req, rec)
 
 	// Execute
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response - should reconcile by creating missing Claw CR
@@ -71,7 +71,7 @@ func TestHandleSignup_PartialState_OnlySecretExists(t *testing.T) {
 	assert.Equal(t, namespace, signup.Namespace)
 }
 
-func TestHandleSignup_PartialState_OnlyClawExists(t *testing.T) {
+func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 	resetTracking()
 	namespace := "test-partial-claw"
 	handler := newTestHandler(namespace)
@@ -89,7 +89,7 @@ func TestHandleSignup_PartialState_OnlyClawExists(t *testing.T) {
 	c := e.NewContext(req, rec)
 
 	// Execute
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response - should reconcile by creating missing Secret
@@ -107,7 +107,7 @@ func TestHandleSignup_PartialState_OnlyClawExists(t *testing.T) {
 	assert.Equal(t, namespace, signup.Namespace)
 }
 
-func TestHandleSignup_PartialState_Idempotency(t *testing.T) {
+func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	resetTracking()
 	namespace := "test-partial-idempotency"
 	handler := newTestHandler(namespace)
@@ -125,7 +125,7 @@ func TestHandleSignup_PartialState_Idempotency(t *testing.T) {
 	e := echo.New()
 	c1 := e.NewContext(req1, rec1)
 
-	err := handler.HandleSignup(c1)
+	err := handler.HandleClaw(c1)
 	assert.NoError(t, err)
 	assert.Equal(t, http.StatusAccepted, rec1.Code)
 
@@ -140,7 +140,7 @@ func TestHandleSignup_PartialState_Idempotency(t *testing.T) {
 	rec2 := httptest.NewRecorder()
 	c2 := e.NewContext(req2, rec2)
 
-	err = handler.HandleSignup(c2)
+	err = handler.HandleClaw(c2)
 	assert.NoError(t, err)
 	assert.Equal(t, http.StatusAccepted, rec2.Code)
 
@@ -150,7 +150,7 @@ func TestHandleSignup_PartialState_Idempotency(t *testing.T) {
 	assert.Equal(t, signupID1, signup2.ID, "Subsequent requests should return same signup ID")
 }
 
-func TestHandleSignup_BothResourcesExist_ReconstructsTracking(t *testing.T) {
+func TestHandleClaw_BothResourcesExist_ReconstructsTracking(t *testing.T) {
 	resetTracking()
 	namespace := "test-reconstruct"
 	handler := newTestHandler(namespace)
@@ -169,7 +169,7 @@ func TestHandleSignup_BothResourcesExist_ReconstructsTracking(t *testing.T) {
 	c := e.NewContext(req, rec)
 
 	// Execute
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response
@@ -183,7 +183,7 @@ func TestHandleSignup_BothResourcesExist_ReconstructsTracking(t *testing.T) {
 	assert.Equal(t, namespace, signup.Namespace)
 }
 
-func TestHandleSignup_NeitherResourceExists_CreatesNew(t *testing.T) {
+func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 	resetTracking()
 	namespace := "test-new"
 	handler := newTestHandler(namespace)
@@ -199,7 +199,7 @@ func TestHandleSignup_NeitherResourceExists_CreatesNew(t *testing.T) {
 	c := e.NewContext(req, rec)
 
 	// Execute
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response
@@ -220,7 +220,7 @@ func TestHandleSignup_NeitherResourceExists_CreatesNew(t *testing.T) {
 	assert.Equal(t, namespace, signup.Namespace)
 }
 
-func TestHandleSignup_ExistingTracking_ReturnsExistingID(t *testing.T) {
+func TestHandleClaw_ExistingTracking_ReturnsExistingID(t *testing.T) {
 	resetTracking()
 	namespace := "test-existing"
 	handler := newTestHandler(namespace)
@@ -242,7 +242,7 @@ func TestHandleSignup_ExistingTracking_ReturnsExistingID(t *testing.T) {
 	c := e.NewContext(req, rec)
 
 	// Execute
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response contains existing ID (idempotent provisioning)
@@ -255,7 +255,7 @@ func TestHandleSignup_ExistingTracking_ReturnsExistingID(t *testing.T) {
 	assert.Equal(t, existingID, signup.ID)
 }
 
-func TestHandleSignup_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T) {
+func TestHandleClaw_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T) {
 	resetTracking()
 	namespace := "test-duplicate-signup"
 	handler := newTestHandler(namespace)
@@ -281,7 +281,7 @@ func TestHandleSignup_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T
 	c := e.NewContext(req, rec)
 
 	// Execute - handler should handle idempotently (no errors, same ID returned)
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response is successful with same ID
@@ -300,7 +300,7 @@ func TestHandleSignup_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T
 	assert.Equal(t, existingID, signup.ID, "Same tracking ID should be returned")
 }
 
-func TestHandleSignup_TrackingExistsButResourcesDeleted_RecreatesResources(t *testing.T) {
+func TestHandleClaw_TrackingExistsButResourcesDeleted_RecreatesResources(t *testing.T) {
 	resetTracking()
 	namespace := "test-tracking-no-resources"
 	handler := newTestHandler(namespace)
@@ -324,7 +324,7 @@ func TestHandleSignup_TrackingExistsButResourcesDeleted_RecreatesResources(t *te
 	c := e.NewContext(req, rec)
 
 	// Execute - handler should recreate missing resources despite tracking entry existing
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response is successful
@@ -343,7 +343,7 @@ func TestHandleSignup_TrackingExistsButResourcesDeleted_RecreatesResources(t *te
 	assert.Equal(t, existingID, signup.ID, "Existing tracking ID should be preserved")
 }
 
-func TestHandleSignup_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
+func TestHandleClaw_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 	resetTracking()
 	namespace := "test-empty-api-key"
 	handler := newTestHandler(namespace)
@@ -357,7 +357,7 @@ func TestHandleSignup_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 	c := e.NewContext(req, rec)
 
 	// Execute
-	err := handler.HandleSignup(c)
+	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
 	// Verify response
@@ -398,7 +398,7 @@ func TestStatusPolling_AfterReconstruction(t *testing.T) {
 	_ = url
 }
 
-func TestHandleSignup_ConcurrentRequests_SameNamespace(t *testing.T) {
+func TestHandleClaw_ConcurrentRequests_SameNamespace(t *testing.T) {
 	resetTracking()
 	namespace := "test-concurrent"
 	handler := newTestHandler(namespace)
@@ -415,7 +415,7 @@ func TestHandleSignup_ConcurrentRequests_SameNamespace(t *testing.T) {
 			e := echo.New()
 			c := e.NewContext(req, rec)
 
-			_ = handler.HandleSignup(c)
+			_ = handler.HandleClaw(c)
 
 			// Return status code
 			done <- rec.Code

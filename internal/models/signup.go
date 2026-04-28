@@ -1,12 +1,12 @@
 package models
 
-// SignupRequest represents the incoming signup request
-type SignupRequest struct {
+// ClawRequest represents the incoming Claw configuration request
+type ClawRequest struct {
 	APIKey string `json:"apiKey"`
 }
 
-// SignupResponse represents a successful signup response
-type SignupResponse struct {
+// ClawResponse represents a successful Claw configuration response
+type ClawResponse struct {
 	SignupID string `json:"signupId"`
 	Message  string `json:"message"`
 	Status   string `json:"status"`
@@ -18,7 +18,7 @@ type ErrorResponse struct {
 	Status string `json:"status"`
 }
 
-// StatusResponse represents the response for signup status queries
+// StatusResponse represents the response for Claw configuration status queries
 type StatusResponse struct {
 	SignupID string `json:"signupId"`
 	Status   string `json:"status"`
