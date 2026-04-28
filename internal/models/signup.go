@@ -2,8 +2,7 @@ package models
 
 // SignupRequest represents the incoming signup request
 type SignupRequest struct {
-	APIKey    string `json:"apiKey"`
-	Namespace string `json:"namespace"`
+	APIKey string `json:"apiKey"`
 }
 
 // SignupResponse represents a successful signup response

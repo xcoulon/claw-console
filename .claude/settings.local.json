@@ -39,7 +39,12 @@
       "Bash(openspec sync *)",
       "Bash(openspec spec *)",
       "Bash(openspec sync-specs *)",
-      "Bash(go clean *)"
+      "Bash(go clean *)",
+      "Bash(NAMESPACE=test-namespace timeout 2s go run cmd/main.go serve --port 8081)",
+      "Bash(NAMESPACE=test-namespace ENV=development timeout 2s go run cmd/main.go serve --port 8081)",
+      "Bash(/tmp/claw-console serve *)",
+      "Bash(NAMESPACE=\"\" /tmp/claw-console serve --port 8081)",
+      "Bash(NAMESPACE=test-namespace ENV=development timeout 3s /tmp/claw-console serve --port 8081)"
     ]
   }
 }

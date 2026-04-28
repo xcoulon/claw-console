@@ -14,11 +14,15 @@ import (
 // SignupHandler wraps the Kubernetes client for signup operations
 type SignupHandler struct {
 	k8sClient *k8s.Client
+	namespace string
 }
 
-// NewSignupHandler creates a new signup handler with the given Kubernetes client
-func NewSignupHandler(k8sClient *k8s.Client) *SignupHandler {
-	return &SignupHandler{k8sClient: k8sClient}
+// NewSignupHandler creates a new signup handler with the given Kubernetes client and namespace
+func NewSignupHandler(k8sClient *k8s.Client, namespace string) *SignupHandler {
+	return &SignupHandler{
+		k8sClient: k8sClient,
+		namespace: namespace,
+	}
 }
 
 // HandleSignup processes POST requests to the /api/signup endpoint
@@ -44,26 +48,17 @@ func (h *SignupHandler) HandleSignup(c *echo.Context) error {
 		})
 	}
 
-	// Validate namespace (non-empty check)
-	if req.Namespace == "" {
-		slog.Warn("empty namespace received")
-		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error:  "Namespace cannot be empty",
-			Status: "error",
-		})
-	}
-
 	// Ensure both resources exist (creates them if missing, ignores if they already exist)
-	if err := h.k8sClient.EnsureSecret(ctx, req.Namespace, req.APIKey); err != nil {
-		slog.Error("failed to ensure secret exists", "namespace", req.Namespace, "error", err)
+	if err := h.k8sClient.EnsureSecret(ctx, h.namespace, req.APIKey); err != nil {
+		slog.Error("failed to ensure secret exists", "namespace", h.namespace, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to provision workspace resources. Please try again later.",
 			Status: "error",
 		})
 	}
 
-	if err := h.k8sClient.EnsureClaw(ctx, req.Namespace, k8s.ClawInstanceName); err != nil {
-		slog.Error("failed to ensure Claw CR exists", "namespace", req.Namespace, "error", err)
+	if err := h.k8sClient.EnsureClaw(ctx, h.namespace, k8s.ClawInstanceName); err != nil {
+		slog.Error("failed to ensure Claw CR exists", "namespace", h.namespace, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to provision workspace resources. Please try again later.",
 			Status: "error",
@@ -71,8 +66,8 @@ func (h *SignupHandler) HandleSignup(c *echo.Context) error {
 	}
 
 	// Reconstruct or create tracking entry
-	signupID := tracking.ReconstructSignup(req.Namespace)
-	slog.Info("provisioned resources and recorded signup", "namespace", req.Namespace, "signup_id", signupID)
+	signupID := tracking.ReconstructSignup(h.namespace)
+	slog.Info("provisioned resources and recorded signup", "namespace", h.namespace, "signup_id", signupID)
 
 	return c.JSON(http.StatusAccepted, models.SignupResponse{
 		SignupID: signupID,
