@@ -1,6 +1,6 @@
 ---
-name: commit-message
-description: Create a commit message based on the pending changes
+name: commit-with-message
+description: Create a commit with a message based on the staged changes
 
 ---
 
