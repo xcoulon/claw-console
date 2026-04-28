@@ -28,7 +28,14 @@ export const AppShell = () => {
         <MastheadToggle>
           <PageToggleButton isHamburgerButton aria-label="Global navigation" />
         </MastheadToggle>
-        <MastheadBrand>DevSandbox - Claw Console</MastheadBrand>
+        <MastheadBrand>
+          <img
+            src="/red-hat-logo.svg"
+            alt="Red Hat"
+            width={180}
+            height={90}
+          />
+        </MastheadBrand>
       </MastheadMain>
     </Masthead>
   );
