@@ -101,6 +101,17 @@ func runServer(cmd *cobra.Command, args []string) {
 	// Serve static files from ui/dist directory
 	e.Static("/assets", "ui/dist/assets")
 
+	// Serve static files from ui/dist root (favicon.svg, icons.svg, etc.)
+	e.GET("/favicon.svg", func(c *echo.Context) error {
+		return c.File("ui/dist/favicon.svg")
+	})
+	e.GET("/icons.svg", func(c *echo.Context) error {
+		return c.File("ui/dist/icons.svg")
+	})
+	e.GET("/red-hat-logo.svg", func(c *echo.Context) error {
+		return c.File("ui/dist/red-hat-logo.svg")
+	})
+
 	// Serve index.html for root path
 	e.File("/", "ui/dist/index.html")
 

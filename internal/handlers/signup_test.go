@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func newTestHandler() *SignupHandler {
+func newTestHandler(namespace string) *SignupHandler {
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
 	_ = clawv1alpha1.AddToScheme(scheme)
@@ -25,7 +25,7 @@ func newTestHandler() *SignupHandler {
 	fakeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
 	k8sClient := &k8s.Client{Client: fakeClient}
 
-	return NewSignupHandler(k8sClient)
+	return NewSignupHandler(k8sClient, namespace)
 }
 
 func resetTracking() {
@@ -37,15 +37,15 @@ func resetTracking() {
 
 func TestHandleSignup_PartialState_OnlySecretExists(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-partial-secret"
+	handler := newTestHandler(namespace)
 
 	// Setup: Create only the secret (not the Claw CRD)
 	ctx := context.Background()
-	namespace := "test-partial-secret"
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -73,15 +73,15 @@ func TestHandleSignup_PartialState_OnlySecretExists(t *testing.T) {
 
 func TestHandleSignup_PartialState_OnlyClawExists(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-partial-claw"
+	handler := newTestHandler(namespace)
 
 	// Setup: Create only the Claw CRD (not the secret)
 	ctx := context.Background()
-	namespace := "test-partial-claw"
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -109,16 +109,16 @@ func TestHandleSignup_PartialState_OnlyClawExists(t *testing.T) {
 
 func TestHandleSignup_PartialState_Idempotency(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-partial-idempotency"
+	handler := newTestHandler(namespace)
 
 	ctx := context.Background()
-	namespace := "test-partial-idempotency"
 
 	// Setup: Create only the secret (simulating partial state)
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 
 	// First request - should reconcile
-	reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"test-api-key"}`
 	req1 := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req1.Header.Set("Content-Type", "application/json")
 	rec1 := httptest.NewRecorder()
@@ -152,16 +152,16 @@ func TestHandleSignup_PartialState_Idempotency(t *testing.T) {
 
 func TestHandleSignup_BothResourcesExist_ReconstructsTracking(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-reconstruct"
+	handler := newTestHandler(namespace)
 
 	// Setup: Create both secret and Claw CRD (simulating existing resources after restart)
 	ctx := context.Background()
-	namespace := "test-reconstruct"
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -185,13 +185,13 @@ func TestHandleSignup_BothResourcesExist_ReconstructsTracking(t *testing.T) {
 
 func TestHandleSignup_NeitherResourceExists_CreatesNew(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-new"
+	handler := newTestHandler(namespace)
 
 	// Setup: No existing resources
-	namespace := "test-new"
 
 	// Create request
-	reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -222,11 +222,11 @@ func TestHandleSignup_NeitherResourceExists_CreatesNew(t *testing.T) {
 
 func TestHandleSignup_ExistingTracking_ReturnsExistingID(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-existing"
+	handler := newTestHandler(namespace)
 
 	// Setup: Create an existing tracking entry and resources
 	ctx := context.Background()
-	namespace := "test-existing"
 	existingID := tracking.RecordSignup(namespace)
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
@@ -234,7 +234,7 @@ func TestHandleSignup_ExistingTracking_ReturnsExistingID(t *testing.T) {
 	// Create request (retry scenario)
 	// Handler will attempt idempotent provisioning (resources already exist, so no-op)
 	// and preserve the existing tracking ID via ReconstructSignup
-	reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -257,11 +257,11 @@ func TestHandleSignup_ExistingTracking_ReturnsExistingID(t *testing.T) {
 
 func TestHandleSignup_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-duplicate-signup"
+	handler := newTestHandler(namespace)
 
 	// Setup: Create both tracking entry and resources (normal state after successful signup)
 	ctx := context.Background()
-	namespace := "test-duplicate-signup"
 	existingID := tracking.RecordSignup(namespace)
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "original-key")
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
@@ -273,7 +273,7 @@ func TestHandleSignup_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T
 	assert.True(t, clawExists, "Claw should exist")
 
 	// Create duplicate request (user submits again)
-	reqBody := `{"apiKey":"new-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"new-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -302,11 +302,11 @@ func TestHandleSignup_DuplicateSignup_BothTrackingAndResourcesExist(t *testing.T
 
 func TestHandleSignup_TrackingExistsButResourcesDeleted_RecreatesResources(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-tracking-no-resources"
+	handler := newTestHandler(namespace)
 
 	// Setup: Create tracking entry but NO resources (simulating deletion after initial signup)
 	ctx := context.Background()
-	namespace := "test-tracking-no-resources"
 	existingID := tracking.RecordSignup(namespace)
 
 	// Verify resources don't exist initially
@@ -316,7 +316,7 @@ func TestHandleSignup_TrackingExistsButResourcesDeleted_RecreatesResources(t *te
 	assert.False(t, clawExists, "Claw should not exist initially")
 
 	// Create request (user retrying after resources were deleted)
-	reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+	reqBody := `{"apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -343,33 +343,13 @@ func TestHandleSignup_TrackingExistsButResourcesDeleted_RecreatesResources(t *te
 	assert.Equal(t, existingID, signup.ID, "Existing tracking ID should be preserved")
 }
 
-func TestHandleSignup_EmptyNamespace_ReturnsBadRequest(t *testing.T) {
-	resetTracking()
-	handler := newTestHandler()
-
-	// Create request with empty namespace
-	reqBody := `{"apiKey":"test-api-key","namespace":""}`
-	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	e := echo.New()
-	c := e.NewContext(req, rec)
-
-	// Execute
-	err := handler.HandleSignup(c)
-	assert.NoError(t, err)
-
-	// Verify response
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Contains(t, rec.Body.String(), "Namespace cannot be empty")
-}
-
 func TestHandleSignup_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-empty-api-key"
+	handler := newTestHandler(namespace)
 
 	// Create request with empty API key
-	reqBody := `{"apiKey":"","namespace":"test-ns"}`
+	reqBody := `{"apiKey":""}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -387,11 +367,11 @@ func TestHandleSignup_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 
 func TestStatusPolling_AfterReconstruction(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
+	namespace := "test-status-reconstruct"
+	handler := newTestHandler(namespace)
 
 	// Setup: Create resources and reconstruct tracking (simulating server restart)
 	ctx := context.Background()
-	namespace := "test-status-reconstruct"
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
 
@@ -420,15 +400,15 @@ func TestStatusPolling_AfterReconstruction(t *testing.T) {
 
 func TestHandleSignup_ConcurrentRequests_SameNamespace(t *testing.T) {
 	resetTracking()
-	handler := newTestHandler()
-
 	namespace := "test-concurrent"
+	handler := newTestHandler(namespace)
+
 	done := make(chan int, 3)
 
 	// Simulate 3 concurrent signup requests to the same namespace
 	for i := 0; i < 3; i++ {
 		go func() {
-			reqBody := `{"apiKey":"test-api-key","namespace":"` + namespace + `"}`
+			reqBody := `{"apiKey":"test-api-key"}`
 			req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()

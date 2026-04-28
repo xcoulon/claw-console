@@ -30,7 +30,7 @@ build-server: ## Build the server binary to bin/claw-console
 
 test: ## Run Go tests with coverage
 	@echo "Running tests..."
-	go test -v -race -coverprofile=coverage.out ./...
+	go test -v -failfast -race -coverprofile=coverage.out ./...
 	@echo "Test complete. Coverage report: coverage.out"
 
 run-server: build-server ## Build and run the server on port 8080
@@ -107,5 +107,5 @@ echo "Downloading $${package}" ;\
 rm -f $(1) || true ;\
 GOBIN=$(LOCALBIN) go install $${package} ;\
 } ;\
-ln -sf $(1)-$(3) $(1)
+
 endef
