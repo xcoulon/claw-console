@@ -72,6 +72,7 @@ func TestClient_EnsureSecret(t *testing.T) {
 }
 
 func TestClient_EnsureClaw(t *testing.T) {
+	instanceName := "instance"
 	tests := []struct {
 		name     string
 		setup    func(*Client, context.Context, string)
@@ -81,15 +82,15 @@ func TestClient_EnsureClaw(t *testing.T) {
 		{
 			name:     "create claw when it doesn't exist",
 			setup:    nil,
-			clawName: "instance",
+			clawName: instanceName,
 			wantErr:  false,
 		},
 		{
 			name: "succeed when claw already exists",
 			setup: func(c *Client, ctx context.Context, ns string) {
-				_ = c.CreateClaw(ctx, ns, ClawInstanceName)
+				_ = c.CreateClaw(ctx, ns, instanceName)
 			},
-			clawName: "instance",
+			clawName: instanceName,
 			wantErr:  false,
 		},
 	}
@@ -111,7 +112,7 @@ func TestClient_EnsureClaw(t *testing.T) {
 			}
 
 			// Verify Claw exists
-			exists, _ := c.ClawExists(ctx, namespace)
+			exists, _ := c.ClawExists(ctx, namespace, instanceName)
 			if !exists {
 				t.Errorf("Claw should exist after EnsureClaw()")
 			}
@@ -120,6 +121,7 @@ func TestClient_EnsureClaw(t *testing.T) {
 }
 
 func TestClient_CreateSecret(t *testing.T) {
+	namespace := "test-create-secret"
 	tests := []struct {
 		name    string
 		apiKey  string
@@ -137,7 +139,7 @@ func TestClient_CreateSecret(t *testing.T) {
 			c := newFakeClient()
 			ctx := context.Background()
 
-			err := c.CreateSecret(ctx, DefaultNamespace, tt.apiKey)
+			err := c.CreateSecret(ctx, namespace, tt.apiKey)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("CreateSecret() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -147,7 +149,7 @@ func TestClient_CreateSecret(t *testing.T) {
 				// Verify secret was created
 				secret := &corev1.Secret{}
 				err := c.Get(ctx, client.ObjectKey{
-					Namespace: DefaultNamespace,
+					Namespace: namespace,
 					Name:      SecretName,
 				}, secret)
 				if err != nil {
@@ -167,6 +169,8 @@ func TestClient_CreateSecret(t *testing.T) {
 }
 
 func TestClient_CreateClaw(t *testing.T) {
+	namespace := "test-create-claw"
+	instanceName := "instance"
 	tests := []struct {
 		name     string
 		clawName string
@@ -174,7 +178,7 @@ func TestClient_CreateClaw(t *testing.T) {
 	}{
 		{
 			name:     "create claw successfully",
-			clawName: "instance",
+			clawName: instanceName,
 			wantErr:  false,
 		},
 	}
@@ -184,7 +188,7 @@ func TestClient_CreateClaw(t *testing.T) {
 			c := newFakeClient()
 			ctx := context.Background()
 
-			err := c.CreateClaw(ctx, DefaultNamespace, tt.clawName)
+			err := c.CreateClaw(ctx, namespace, tt.clawName)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("CreateClaw() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -194,7 +198,7 @@ func TestClient_CreateClaw(t *testing.T) {
 				// Verify Claw was created
 				claw := &clawv1alpha1.Claw{}
 				err := c.Get(ctx, client.ObjectKey{
-					Namespace: DefaultNamespace,
+					Namespace: namespace,
 					Name:      tt.clawName,
 				}, claw)
 				if err != nil {
@@ -213,6 +217,7 @@ func TestClient_CreateClaw(t *testing.T) {
 }
 
 func TestClient_DeleteSecret(t *testing.T) {
+	namespace := "test-delete-secret"
 	tests := []struct {
 		name    string
 		setup   func(*Client, context.Context)
@@ -221,7 +226,7 @@ func TestClient_DeleteSecret(t *testing.T) {
 		{
 			name: "delete existing secret",
 			setup: func(c *Client, ctx context.Context) {
-				_ = c.CreateSecret(ctx, DefaultNamespace, "test-key")
+				_ = c.CreateSecret(ctx, namespace, "test-key")
 			},
 			wantErr: false,
 		},
@@ -236,7 +241,7 @@ func TestClient_DeleteSecret(t *testing.T) {
 				tt.setup(c, ctx)
 			}
 
-			err := c.DeleteSecret(ctx, DefaultNamespace)
+			err := c.DeleteSecret(ctx, namespace)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("DeleteSecret() error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -245,7 +250,7 @@ func TestClient_DeleteSecret(t *testing.T) {
 				// Verify secret was deleted
 				secret := &corev1.Secret{}
 				err := c.Get(ctx, client.ObjectKey{
-					Namespace: DefaultNamespace,
+					Namespace: namespace,
 					Name:      SecretName,
 				}, secret)
 				if err == nil {
@@ -257,6 +262,9 @@ func TestClient_DeleteSecret(t *testing.T) {
 }
 
 func TestClient_ProvisionClawResources(t *testing.T) {
+	namespace := "test-provision-claw-resources"
+	instanceName := "instance"
+	apiKey := "test-api-key-123"
 	tests := []struct {
 		name    string
 		apiKey  string
@@ -264,7 +272,7 @@ func TestClient_ProvisionClawResources(t *testing.T) {
 	}{
 		{
 			name:    "provision successfully",
-			apiKey:  "test-api-key-123",
+			apiKey:  apiKey,
 			wantErr: false,
 		},
 		{
@@ -279,7 +287,7 @@ func TestClient_ProvisionClawResources(t *testing.T) {
 			c := newFakeClient()
 			ctx := context.Background()
 
-			clawName, err := c.ProvisionClawResources(ctx, DefaultNamespace, tt.apiKey)
+			clawName, err := c.ProvisionClawResources(ctx, namespace, instanceName, tt.apiKey)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ProvisionClawResources() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -289,7 +297,7 @@ func TestClient_ProvisionClawResources(t *testing.T) {
 				// Verify both secret and Claw were created
 				secret := &corev1.Secret{}
 				err := c.Get(ctx, client.ObjectKey{
-					Namespace: DefaultNamespace,
+					Namespace: namespace,
 					Name:      SecretName,
 				}, secret)
 				if err != nil {
@@ -298,7 +306,7 @@ func TestClient_ProvisionClawResources(t *testing.T) {
 
 				claw := &clawv1alpha1.Claw{}
 				err = c.Get(ctx, client.ObjectKey{
-					Namespace: DefaultNamespace,
+					Namespace: namespace,
 					Name:      clawName,
 				}, claw)
 				if err != nil {
@@ -306,8 +314,8 @@ func TestClient_ProvisionClawResources(t *testing.T) {
 				}
 
 				// Verify name is the fixed instance name
-				if clawName != ClawInstanceName {
-					t.Errorf("Provisioned Claw name = %v, want %v", clawName, ClawInstanceName)
+				if clawName != instanceName {
+					t.Errorf("Provisioned Claw name = %v, want %v", clawName, instanceName)
 				}
 			}
 		})
@@ -322,6 +330,7 @@ func TestClient_ProvisionClawResources_CleanupOnFailure(t *testing.T) {
 }
 
 func TestClient_SecretExists(t *testing.T) {
+	namespace := "test-secret-exists"
 	tests := []struct {
 		name      string
 		setup     func(*Client, context.Context)
@@ -332,16 +341,16 @@ func TestClient_SecretExists(t *testing.T) {
 		{
 			name: "secret exists",
 			setup: func(c *Client, ctx context.Context) {
-				_ = c.CreateSecret(ctx, "test-ns", "test-key")
+				_ = c.CreateSecret(ctx, namespace, "test-key")
 			},
-			namespace: "test-ns",
+			namespace: namespace,
 			want:      true,
 			wantErr:   false,
 		},
 		{
 			name:      "secret does not exist",
 			setup:     nil,
-			namespace: "test-ns",
+			namespace: namespace,
 			want:      false,
 			wantErr:   false,
 		},
@@ -369,6 +378,8 @@ func TestClient_SecretExists(t *testing.T) {
 }
 
 func TestClient_ClawExists(t *testing.T) {
+	namespace := "test-claw-exists"
+	instanceName := "instance"
 	tests := []struct {
 		name      string
 		setup     func(*Client, context.Context)
@@ -379,16 +390,16 @@ func TestClient_ClawExists(t *testing.T) {
 		{
 			name: "claw exists",
 			setup: func(c *Client, ctx context.Context) {
-				_ = c.CreateClaw(ctx, "test-ns", ClawInstanceName)
+				_ = c.CreateClaw(ctx, namespace, instanceName)
 			},
-			namespace: "test-ns",
+			namespace: namespace,
 			want:      true,
 			wantErr:   false,
 		},
 		{
 			name:      "claw does not exist",
 			setup:     nil,
-			namespace: "test-ns",
+			namespace: namespace,
 			want:      false,
 			wantErr:   false,
 		},
@@ -403,7 +414,7 @@ func TestClient_ClawExists(t *testing.T) {
 				tt.setup(c, ctx)
 			}
 
-			exists, err := c.ClawExists(ctx, tt.namespace)
+			exists, err := c.ClawExists(ctx, tt.namespace, instanceName)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ClawExists() error = %v, wantErr %v", err, tt.wantErr)
 				return

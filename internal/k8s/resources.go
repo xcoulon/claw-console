@@ -12,12 +12,6 @@ import (
 )
 
 const (
-	// DefaultNamespace is the namespace where Claw resources are created
-	DefaultNamespace = "default"
-
-	// ClawInstanceName is the fixed name for the Claw instance
-	ClawInstanceName = "instance"
-
 	// SecretName is the fixed name for the Gemini API key secret
 	SecretName = "gemini-api-key"
 
@@ -150,8 +144,7 @@ func (c *Client) DeleteSecret(ctx context.Context, namespace string) error {
 // ProvisionClawResources creates both the secret and Claw CRD instance.
 // If secret creation succeeds but Claw creation fails, the secret is cleaned up.
 // Returns the Claw instance name on success.
-func (c *Client) ProvisionClawResources(ctx context.Context, namespace, apiKey string) (string, error) {
-	clawName := ClawInstanceName
+func (c *Client) ProvisionClawResources(ctx context.Context, namespace, clawName, apiKey string) (string, error) {
 
 	// Create secret first
 	if err := c.CreateSecret(ctx, namespace, apiKey); err != nil {
@@ -196,10 +189,10 @@ func (c *Client) SecretExists(ctx context.Context, namespace string) (bool, erro
 // ClawExists checks if the Claw CRD instance exists in the given namespace.
 // Returns true if the Claw instance exists, false if it doesn't (404 error).
 // Returns error for other API failures (permissions, server unavailable, etc.)
-func (c *Client) ClawExists(ctx context.Context, namespace string) (bool, error) {
+func (c *Client) ClawExists(ctx context.Context, namespace, clawName string) (bool, error) {
 	claw := &clawv1alpha1.Claw{}
 	err := c.Get(ctx, client.ObjectKey{
-		Name:      ClawInstanceName,
+		Name:      clawName,
 		Namespace: namespace,
 	}, claw)
 
@@ -217,10 +210,10 @@ func (c *Client) ClawExists(ctx context.Context, namespace string) (bool, error)
 
 // GetClawStatus retrieves the Claw instance and checks if it's ready.
 // Returns the status ("pending", "provisioning", "completed", or "failed") and URL when available.
-func (c *Client) GetClawStatus(ctx context.Context, namespace string) (status string, url string, err error) {
+func (c *Client) GetClawStatus(ctx context.Context, namespace, clawName string) (status string, url string, err error) {
 	claw := &clawv1alpha1.Claw{}
 	if err := c.Get(ctx, client.ObjectKey{
-		Name:      ClawInstanceName,
+		Name:      clawName,
 		Namespace: namespace,
 	}, claw); err != nil {
 		return "", "", fmt.Errorf("failed to get Claw instance: %w", err)

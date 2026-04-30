@@ -83,7 +83,7 @@ func (h *ConfigurationHandler) HandleClaw(c *echo.Context) error {
 		})
 	}
 
-	if err := h.k8sClient.EnsureClaw(ctx, h.namespace, k8s.ClawInstanceName); err != nil {
+	if err := h.k8sClient.EnsureClaw(ctx, h.namespace, req.InstanceName); err != nil {
 		slog.Error("failed to ensure Claw CR exists", "namespace", h.namespace, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to provision workspace resources. Please try again later.",
@@ -123,7 +123,7 @@ func (h *ConfigurationHandler) HandleStatus(c *echo.Context) error {
 	}
 
 	// Get the Claw instance status and URL from Kubernetes
-	status, url, err := h.k8sClient.GetClawStatus(ctx, h.namespace)
+	status, url, err := h.k8sClient.GetClawStatus(ctx, h.namespace, instanceName)
 	if err != nil {
 		slog.Error("failed to get Claw status", "instance_name", instanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{

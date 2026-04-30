@@ -8,12 +8,13 @@ import {
   AlertActionCloseButton,
   Spinner,
 } from '@patternfly/react-core';
+import { performHandshake, type HandshakeResult } from '../handshake';
 
 // Configuration form using PatternFly Form components
 // Handles client-side validation and displays success feedback
 export const ConfigurationForm = () => {
   // Form field values
-  const [instanceName, setInstanceName] = useState('instance');
+  const [instanceName, setInstanceName] = useState('claw');
   const [apiKey, setApiKey] = useState('');
 
   // Validation error messages
@@ -28,6 +29,9 @@ export const ConfigurationForm = () => {
   const [provisioningUrl, setProvisioningUrl] = useState('');
   const [submissionError, setSubmissionError] = useState('');
 
+  // WebSocket handshake state
+  const [handshakeWarning, setHandshakeWarning] = useState('');
+
   // Polling interval reference for cleanup
   const pollingIntervalRef = useRef<number | null>(null);
   const pollCountRef = useRef(0);
@@ -41,6 +45,24 @@ export const ConfigurationForm = () => {
       }
     };
   }, []);
+
+  // Derive WebSocket gateway URL from workspace URL
+  const deriveGatewayUrl = (workspaceUrl: string): string => {
+    const url = new URL(workspaceUrl);
+    const protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${url.host}`;
+  };
+
+  // Derive WebSocket gateway URL from workspace URL
+  const deriveAuthToken = (workspaceUrl: string): string => {
+    const url = new URL(workspaceUrl);
+    // hash is "#token=value" — strip "#"
+    const fragment = url.hash.startsWith('#') ? url.hash.slice(1) : url.hash;
+    if (!fragment) {
+      return "";
+    }
+    return new URLSearchParams(fragment).get("token") || "";
+  };
 
   // Poll status endpoint and handle response
   const pollStatus = async () => {
@@ -70,6 +92,41 @@ export const ConfigurationForm = () => {
         }
 
         if (data.url) {
+          // Perform WebSocket handshake with OpenClaw workspace
+          const gatewayUrl = deriveGatewayUrl(data.url);
+          const token = deriveAuthToken(data.url);
+          try {
+            const handshakeResult: HandshakeResult = await performHandshake({
+              clientId: 'openclaw-control-ui',
+              clientVersion: '1.0.0',
+              token: token,
+              gatewayUrl: gatewayUrl,
+              mode: 'webchat',
+              role: 'operator',
+              platform: 'web',
+              deviceFamily: 'webchat',
+              scopes: [
+                'operator.admin',
+                'operator.read',
+                'operator.write',
+                'operator.approvals',
+                'operator.pairing'
+              ],
+            });
+
+            // Store device token on successful handshake
+            if (handshakeResult.deviceToken) {
+              localStorage.setItem('openclaw-device-token', handshakeResult.deviceToken);
+            }
+
+            console.log('Handshake successful:', handshakeResult);
+          } catch (handshakeError) {
+            // Non-blocking error: log and show warning, but still allow navigation
+            console.error('WebSocket handshake failed:', handshakeError);
+            setHandshakeWarning(`Device pairing failed: ${handshakeError instanceof Error ? handshakeError.message : 'Unknown error'}`);
+          }
+
+          // Always set provisioning URL to enable navigation (even if handshake failed)
           setProvisioningUrl(data.url);
           setIsLoading(false);
         } else {
@@ -180,6 +237,21 @@ export const ConfigurationForm = () => {
           style={{ marginBottom: '1rem' }}
         >
           {submissionError}
+        </Alert>
+      )}
+
+      {/* PatternFly Alert for handshake warnings with dismiss action */}
+      {handshakeWarning && (
+        <Alert
+          variant="warning"
+          title="Device Pairing Warning"
+          actionClose={<AlertActionCloseButton onClose={() => setHandshakeWarning('')} />}
+          style={{ marginBottom: '1rem' }}
+        >
+          <div>{handshakeWarning}</div>
+          <div style={{ marginTop: '0.5rem' }}>
+            You can still access the workspace, but device pairing failed.
+          </div>
         </Alert>
       )}
 

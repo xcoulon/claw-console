@@ -46,7 +46,8 @@
       "Bash(NAMESPACE=\"\" /tmp/claw-console serve --port 8081)",
       "Bash(NAMESPACE=test-namespace ENV=development timeout 3s /tmp/claw-console serve --port 8081)",
       "Bash(git mv *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(npm list *)"
     ]
   }
 }
