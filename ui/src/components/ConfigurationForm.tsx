@@ -13,7 +13,7 @@ import {
 // Handles client-side validation and displays success feedback
 export const ConfigurationForm = () => {
   // Form field values
-  const [instanceName, setInstanceName] = useState('instance');
+  const [instanceName, setInstanceName] = useState('claw');
   const [apiKey, setApiKey] = useState('');
 
   // Validation error messages

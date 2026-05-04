@@ -42,7 +42,7 @@ The configuration form SHALL display an input field labeled "Instance Name" that
 
 #### Scenario: Instance Name field has default value
 - **WHEN** the Configuration page is displayed
-- **THEN** the Instance Name field is pre-populated with the value "instance"
+- **THEN** the Instance Name field is pre-populated with the value "claw"
 
 #### Scenario: Instance Name field is required
 - **WHEN** the form validation is performed

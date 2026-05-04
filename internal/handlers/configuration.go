@@ -13,17 +13,21 @@ import (
 )
 
 var (
-	// instanceNamePattern validates instance names (alphanumeric, hyphens, underscores only)
-	instanceNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	// instanceNamePattern validates instance names (lowercase alphanumeric and hyphens only, valid DNS label)
+	// Must start and end with alphanumeric, can contain hyphens in the middle
+	instanceNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 )
 
-// validateInstanceName checks if an instance name contains only allowed characters
+// validateInstanceName checks if an instance name is a valid DNS label
 func validateInstanceName(instanceName string) error {
 	if instanceName == "" {
 		return fmt.Errorf("instance name cannot be empty")
 	}
 	if !instanceNamePattern.MatchString(instanceName) {
-		return fmt.Errorf("instance name can only contain alphanumeric characters, hyphens, and underscores")
+		return fmt.Errorf("instance name must be lowercase alphanumeric characters or hyphens, start and end with alphanumeric")
+	}
+	if len(instanceName) > 63 {
+		return fmt.Errorf("instance name must be 63 characters or less")
 	}
 	return nil
 }
@@ -56,7 +60,12 @@ func (h *ConfigurationHandler) HandleClaw(c *echo.Context) error {
 		})
 	}
 
-	// Validate instance name (non-empty check and format)
+	// Apply default instance name if empty or missing
+	if req.InstanceName == "" {
+		req.InstanceName = "claw"
+	}
+
+	// Validate instance name format
 	if err := validateInstanceName(req.InstanceName); err != nil {
 		slog.Warn("invalid instance name received", "error", err)
 		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
@@ -75,16 +84,16 @@ func (h *ConfigurationHandler) HandleClaw(c *echo.Context) error {
 	}
 
 	// Ensure both resources exist (creates them if missing, ignores if they already exist)
-	if err := h.k8sClient.EnsureSecret(ctx, h.namespace, req.APIKey); err != nil {
-		slog.Error("failed to ensure secret exists", "namespace", h.namespace, "error", err)
+	if err := h.k8sClient.EnsureSecret(ctx, h.namespace, req.InstanceName, req.APIKey); err != nil {
+		slog.Error("failed to ensure secret exists", "namespace", h.namespace, "instance_name", req.InstanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to provision workspace resources. Please try again later.",
 			Status: "error",
 		})
 	}
 
-	if err := h.k8sClient.EnsureClaw(ctx, h.namespace, k8s.ClawInstanceName); err != nil {
-		slog.Error("failed to ensure Claw CR exists", "namespace", h.namespace, "error", err)
+	if err := h.k8sClient.EnsureClaw(ctx, h.namespace, req.InstanceName); err != nil {
+		slog.Error("failed to ensure Claw CR exists", "namespace", h.namespace, "instance_name", req.InstanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to provision workspace resources. Please try again later.",
 			Status: "error",
@@ -123,7 +132,7 @@ func (h *ConfigurationHandler) HandleStatus(c *echo.Context) error {
 	}
 
 	// Get the Claw instance status and URL from Kubernetes
-	status, url, err := h.k8sClient.GetClawStatus(ctx, h.namespace)
+	status, url, err := h.k8sClient.GetClawStatus(ctx, h.namespace, instanceName)
 	if err != nil {
 		slog.Error("failed to get Claw status", "instance_name", instanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{

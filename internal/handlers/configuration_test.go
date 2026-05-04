@@ -30,13 +30,14 @@ func newTestHandler(namespace string) *ConfigurationHandler {
 func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 	namespace := "test-partial-secret"
 	handler := newTestHandler(namespace)
+	instanceName := "claw"
 
 	// Setup: Create only the secret (not the Claw CRD)
 	ctx := context.Background()
-	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
+	_ = handler.k8sClient.CreateSecret(ctx, namespace, instanceName, "test-key")
 
 	// Create request
-	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -52,20 +53,21 @@ func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "instanceName")
 
 	// Verify missing Claw CR was created
-	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace)
+	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace, instanceName)
 	assert.True(t, clawExists, "Claw CR should be created during reconciliation")
 }
 
 func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 	namespace := "test-partial-claw"
 	handler := newTestHandler(namespace)
+	instanceName := "claw"
 
 	// Setup: Create only the Claw CRD (not the secret)
 	ctx := context.Background()
-	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
+	_ = handler.k8sClient.CreateClaw(ctx, namespace, instanceName)
 
 	// Create request
-	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -81,21 +83,22 @@ func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "instanceName")
 
 	// Verify missing Secret was created
-	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace)
+	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace, instanceName)
 	assert.True(t, secretExists, "Secret should be created during reconciliation")
 }
 
 func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	namespace := "test-partial-idempotency"
 	handler := newTestHandler(namespace)
+	instanceName := "claw"
 
 	ctx := context.Background()
 
 	// Setup: Create only the secret (simulating partial state)
-	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
+	_ = handler.k8sClient.CreateSecret(ctx, namespace, instanceName, "test-key")
 
 	// First request - should reconcile
-	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
 	req1 := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req1.Header.Set("Content-Type", "application/json")
 	rec1 := httptest.NewRecorder()
@@ -117,21 +120,22 @@ func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	assert.Equal(t, http.StatusAccepted, rec2.Code)
 
 	// Verify both responses contain the same instance name
-	assert.Contains(t, rec1.Body.String(), `"instanceName":"instance"`)
-	assert.Contains(t, rec2.Body.String(), `"instanceName":"instance"`)
+	assert.Contains(t, rec1.Body.String(), `"instanceName":"claw"`)
+	assert.Contains(t, rec2.Body.String(), `"instanceName":"claw"`)
 }
 
 func TestHandleClaw_BothResourcesExist_Idempotent(t *testing.T) {
 	namespace := "test-both-exist"
 	handler := newTestHandler(namespace)
+	instanceName := "claw"
 
 	// Setup: Create both secret and Claw CRD (simulating existing resources)
 	ctx := context.Background()
-	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
-	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
+	_ = handler.k8sClient.CreateSecret(ctx, namespace, instanceName, "test-key")
+	_ = handler.k8sClient.CreateClaw(ctx, namespace, instanceName)
 
 	// Create request
-	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -150,11 +154,12 @@ func TestHandleClaw_BothResourcesExist_Idempotent(t *testing.T) {
 func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 	namespace := "test-new"
 	handler := newTestHandler(namespace)
+	instanceName := "claw"
 
 	// Setup: No existing resources
 
 	// Create request
-	reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
+	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -171,8 +176,8 @@ func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 
 	// Verify resources were created
 	ctx := context.Background()
-	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace)
-	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace)
+	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace, instanceName)
+	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace, instanceName)
 	assert.True(t, secretExists, "Secret should be created")
 	assert.True(t, clawExists, "Claw should be created")
 }
@@ -180,20 +185,21 @@ func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 func TestHandleClaw_DuplicateRequest_Idempotent(t *testing.T) {
 	namespace := "test-duplicate"
 	handler := newTestHandler(namespace)
+	instanceName := "claw"
 
 	// Setup: Create resources (simulating previous successful configuration)
 	ctx := context.Background()
-	_ = handler.k8sClient.CreateSecret(ctx, namespace, "original-key")
-	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
+	_ = handler.k8sClient.CreateSecret(ctx, namespace, instanceName, "original-key")
+	_ = handler.k8sClient.CreateClaw(ctx, namespace, instanceName)
 
 	// First verify resources exist
-	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace)
-	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace)
+	secretExists, _ := handler.k8sClient.SecretExists(ctx, namespace, instanceName)
+	clawExists, _ := handler.k8sClient.ClawExists(ctx, namespace, instanceName)
 	assert.True(t, secretExists, "Secret should exist")
 	assert.True(t, clawExists, "Claw should exist")
 
 	// Create duplicate request (user submits again)
-	reqBody := `{"instanceName":"instance","apiKey":"new-api-key"}`
+	reqBody := `{"instanceName":"claw","apiKey":"new-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -206,20 +212,20 @@ func TestHandleClaw_DuplicateRequest_Idempotent(t *testing.T) {
 
 	// Verify response is successful with same instance name
 	assert.Equal(t, http.StatusAccepted, rec.Code)
-	assert.Contains(t, rec.Body.String(), `"instanceName":"instance"`)
+	assert.Contains(t, rec.Body.String(), `"instanceName":"claw"`)
 
 	// Verify resources still exist (idempotent, no duplicate creation)
-	secretExists, _ = handler.k8sClient.SecretExists(ctx, namespace)
-	clawExists, _ = handler.k8sClient.ClawExists(ctx, namespace)
+	secretExists, _ = handler.k8sClient.SecretExists(ctx, namespace, instanceName)
+	clawExists, _ = handler.k8sClient.ClawExists(ctx, namespace, instanceName)
 	assert.True(t, secretExists, "Secret should still exist")
 	assert.True(t, clawExists, "Claw should still exist")
 }
 
-func TestHandleClaw_EmptyInstanceName_ReturnsBadRequest(t *testing.T) {
+func TestHandleClaw_EmptyInstanceName_UsesDefault(t *testing.T) {
 	namespace := "test-empty-instance-name"
 	handler := newTestHandler(namespace)
 
-	// Create request with empty instance name
+	// Create request with empty instance name - should use default "claw"
 	reqBody := `{"instanceName":"","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
@@ -231,30 +237,45 @@ func TestHandleClaw_EmptyInstanceName_ReturnsBadRequest(t *testing.T) {
 	err := handler.HandleClaw(c)
 	assert.NoError(t, err)
 
-	// Verify response
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Contains(t, rec.Body.String(), "instance name cannot be empty")
+	// Verify response - should succeed with default "claw" instance name
+	assert.Equal(t, http.StatusAccepted, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"instanceName":"claw"`)
 }
 
 func TestHandleClaw_InvalidInstanceName_ReturnsBadRequest(t *testing.T) {
 	namespace := "test-invalid-instance-name"
 	handler := newTestHandler(namespace)
 
-	// Create request with invalid instance name (contains spaces and special chars)
-	reqBody := `{"instanceName":"my instance!","apiKey":"test-api-key"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	e := echo.New()
-	c := e.NewContext(req, rec)
+	// Test cases for invalid instance names
+	testCases := []struct {
+		name         string
+		instanceName string
+	}{
+		{"uppercase letters", "MyInstance"},
+		{"spaces", "my instance"},
+		{"special chars", "my-instance!"},
+		{"starts with hyphen", "-myinstance"},
+		{"ends with hyphen", "myinstance-"},
+	}
 
-	// Execute
-	err := handler.HandleClaw(c)
-	assert.NoError(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			reqBody := `{"instanceName":"` + tc.instanceName + `","apiKey":"test-api-key"}`
+			req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			e := echo.New()
+			c := e.NewContext(req, rec)
 
-	// Verify response
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Contains(t, rec.Body.String(), "instance name can only contain alphanumeric characters")
+			// Execute
+			err := handler.HandleClaw(c)
+			assert.NoError(t, err)
+
+			// Verify response
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Contains(t, rec.Body.String(), "instance name must be lowercase")
+		})
+	}
 }
 
 func TestHandleClaw_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
@@ -281,14 +302,15 @@ func TestHandleClaw_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 func TestHandleStatus_WithInstanceName(t *testing.T) {
 	namespace := "test-status-polling"
 	handler := newTestHandler(namespace)
+	instanceName := "claw"
 
 	// Setup: Create resources
 	ctx := context.Background()
-	_ = handler.k8sClient.CreateSecret(ctx, namespace, "test-key")
-	_ = handler.k8sClient.CreateClaw(ctx, namespace, k8s.ClawInstanceName)
+	_ = handler.k8sClient.CreateSecret(ctx, namespace, instanceName, "test-key")
+	_ = handler.k8sClient.CreateClaw(ctx, namespace, instanceName)
 
 	// Verify Kubernetes status can be queried
-	status, url, err := handler.k8sClient.GetClawStatus(ctx, namespace)
+	status, url, err := handler.k8sClient.GetClawStatus(ctx, namespace, instanceName)
 	assert.NoError(t, err, "Should be able to query Claw status")
 	assert.NotEmpty(t, status, "Status should not be empty")
 	_ = url

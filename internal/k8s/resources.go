@@ -26,11 +26,13 @@ const (
 )
 
 // CreateSecret creates a Kubernetes secret containing the Gemini API key.
-// The secret uses a fixed name: gemini-api-key
-func (c *Client) CreateSecret(ctx context.Context, namespace, apiKey string) error {
+// The secret name is based on the instance name: {instanceName}-gemini-api-key
+func (c *Client) CreateSecret(ctx context.Context, namespace, instanceName, apiKey string) error {
+	secretName := fmt.Sprintf("%s-gemini-api-key", instanceName)
+
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      SecretName,
+			Name:      secretName,
 			Namespace: namespace,
 		},
 		Data: map[string][]byte{
@@ -39,7 +41,7 @@ func (c *Client) CreateSecret(ctx context.Context, namespace, apiKey string) err
 	}
 
 	if err := c.Create(ctx, secret); err != nil {
-		return fmt.Errorf("failed to create secret %s: %w", SecretName, err)
+		return fmt.Errorf("failed to create secret %s: %w", secretName, err)
 	}
 
 	return nil
@@ -47,10 +49,12 @@ func (c *Client) CreateSecret(ctx context.Context, namespace, apiKey string) err
 
 // EnsureSecret creates a Kubernetes secret if it doesn't exist.
 // If the secret already exists, this is a no-op and returns nil.
-func (c *Client) EnsureSecret(ctx context.Context, namespace, apiKey string) error {
+func (c *Client) EnsureSecret(ctx context.Context, namespace, instanceName, apiKey string) error {
+	secretName := fmt.Sprintf("%s-gemini-api-key", instanceName)
+
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      SecretName,
+			Name:      secretName,
 			Namespace: namespace,
 		},
 		Data: map[string][]byte{
@@ -62,17 +66,19 @@ func (c *Client) EnsureSecret(ctx context.Context, namespace, apiKey string) err
 		if apierrors.IsAlreadyExists(err) {
 			return nil
 		}
-		return fmt.Errorf("failed to create secret %s: %w", SecretName, err)
+		return fmt.Errorf("failed to create secret %s: %w", secretName, err)
 	}
 
 	return nil
 }
 
 // CreateClaw creates a Claw CRD instance referencing the Gemini API key secret.
-func (c *Client) CreateClaw(ctx context.Context, namespace, clawName string) error {
+func (c *Client) CreateClaw(ctx context.Context, namespace, instanceName string) error {
+	secretName := fmt.Sprintf("%s-gemini-api-key", instanceName)
+
 	claw := &clawv1alpha1.Claw{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      clawName,
+			Name:      instanceName,
 			Namespace: namespace,
 		},
 		Spec: clawv1alpha1.ClawSpec{
@@ -81,7 +87,7 @@ func (c *Client) CreateClaw(ctx context.Context, namespace, clawName string) err
 					Name: "gemini",
 					Type: clawv1alpha1.CredentialTypeAPIKey,
 					SecretRef: &clawv1alpha1.SecretRef{
-						Name: SecretName,
+						Name: secretName,
 						Key:  SecretDataKey,
 					},
 					Provider: "google",
@@ -91,7 +97,7 @@ func (c *Client) CreateClaw(ctx context.Context, namespace, clawName string) err
 	}
 
 	if err := c.Create(ctx, claw); err != nil {
-		return fmt.Errorf("failed to create Claw %s: %w", clawName, err)
+		return fmt.Errorf("failed to create Claw %s: %w", instanceName, err)
 	}
 
 	return nil
@@ -99,10 +105,12 @@ func (c *Client) CreateClaw(ctx context.Context, namespace, clawName string) err
 
 // EnsureClaw creates a Claw CRD instance if it doesn't exist.
 // If the Claw instance already exists, this is a no-op and returns nil.
-func (c *Client) EnsureClaw(ctx context.Context, namespace, clawName string) error {
+func (c *Client) EnsureClaw(ctx context.Context, namespace, instanceName string) error {
+	secretName := fmt.Sprintf("%s-gemini-api-key", instanceName)
+
 	claw := &clawv1alpha1.Claw{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      clawName,
+			Name:      instanceName,
 			Namespace: namespace,
 		},
 		Spec: clawv1alpha1.ClawSpec{
@@ -111,7 +119,7 @@ func (c *Client) EnsureClaw(ctx context.Context, namespace, clawName string) err
 					Name: "gemini",
 					Type: clawv1alpha1.CredentialTypeAPIKey,
 					SecretRef: &clawv1alpha1.SecretRef{
-						Name: SecretName,
+						Name: secretName,
 						Key:  SecretDataKey,
 					},
 					Provider: "google",
@@ -124,7 +132,7 @@ func (c *Client) EnsureClaw(ctx context.Context, namespace, clawName string) err
 		if apierrors.IsAlreadyExists(err) {
 			return nil
 		}
-		return fmt.Errorf("failed to create Claw %s: %w", clawName, err)
+		return fmt.Errorf("failed to create Claw %s: %w", instanceName, err)
 	}
 
 	return nil
@@ -132,16 +140,18 @@ func (c *Client) EnsureClaw(ctx context.Context, namespace, clawName string) err
 
 // DeleteSecret deletes a Kubernetes secret.
 // This is used for cleanup when Claw creation fails after secret creation.
-func (c *Client) DeleteSecret(ctx context.Context, namespace string) error {
+func (c *Client) DeleteSecret(ctx context.Context, namespace, instanceName string) error {
+	secretName := fmt.Sprintf("%s-gemini-api-key", instanceName)
+
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      SecretName,
+			Name:      secretName,
 			Namespace: namespace,
 		},
 	}
 
 	if err := c.Delete(ctx, secret); err != nil {
-		return fmt.Errorf("failed to delete secret %s: %w", SecretName, err)
+		return fmt.Errorf("failed to delete secret %s: %w", secretName, err)
 	}
 
 	return nil
@@ -150,34 +160,34 @@ func (c *Client) DeleteSecret(ctx context.Context, namespace string) error {
 // ProvisionClawResources creates both the secret and Claw CRD instance.
 // If secret creation succeeds but Claw creation fails, the secret is cleaned up.
 // Returns the Claw instance name on success.
-func (c *Client) ProvisionClawResources(ctx context.Context, namespace, apiKey string) (string, error) {
-	clawName := ClawInstanceName
-
+func (c *Client) ProvisionClawResources(ctx context.Context, namespace, instanceName, apiKey string) (string, error) {
 	// Create secret first
-	if err := c.CreateSecret(ctx, namespace, apiKey); err != nil {
+	if err := c.CreateSecret(ctx, namespace, instanceName, apiKey); err != nil {
 		return "", err
 	}
 
 	// Create Claw CRD
-	if err := c.CreateClaw(ctx, namespace, clawName); err != nil {
+	if err := c.CreateClaw(ctx, namespace, instanceName); err != nil {
 		// Cleanup: delete the secret if Claw creation fails
-		if deleteErr := c.DeleteSecret(ctx, namespace); deleteErr != nil {
+		if deleteErr := c.DeleteSecret(ctx, namespace, instanceName); deleteErr != nil {
 			// Log the cleanup error but return the original error
 			return "", fmt.Errorf("failed to create Claw (cleanup also failed: %v): %w", deleteErr, err)
 		}
 		return "", err
 	}
 
-	return clawName, nil
+	return instanceName, nil
 }
 
 // SecretExists checks if the gemini-api-key secret exists in the given namespace.
 // Returns true if the secret exists, false if it doesn't (404 error).
 // Returns error for other API failures (permissions, server unavailable, etc.)
-func (c *Client) SecretExists(ctx context.Context, namespace string) (bool, error) {
+func (c *Client) SecretExists(ctx context.Context, namespace, instanceName string) (bool, error) {
+	secretName := fmt.Sprintf("%s-gemini-api-key", instanceName)
+
 	secret := &corev1.Secret{}
 	err := c.Get(ctx, client.ObjectKey{
-		Name:      SecretName,
+		Name:      secretName,
 		Namespace: namespace,
 	}, secret)
 
@@ -196,10 +206,10 @@ func (c *Client) SecretExists(ctx context.Context, namespace string) (bool, erro
 // ClawExists checks if the Claw CRD instance exists in the given namespace.
 // Returns true if the Claw instance exists, false if it doesn't (404 error).
 // Returns error for other API failures (permissions, server unavailable, etc.)
-func (c *Client) ClawExists(ctx context.Context, namespace string) (bool, error) {
+func (c *Client) ClawExists(ctx context.Context, namespace, instanceName string) (bool, error) {
 	claw := &clawv1alpha1.Claw{}
 	err := c.Get(ctx, client.ObjectKey{
-		Name:      ClawInstanceName,
+		Name:      instanceName,
 		Namespace: namespace,
 	}, claw)
 
@@ -217,10 +227,10 @@ func (c *Client) ClawExists(ctx context.Context, namespace string) (bool, error)
 
 // GetClawStatus retrieves the Claw instance and checks if it's ready.
 // Returns the status ("pending", "provisioning", "completed", or "failed") and URL when available.
-func (c *Client) GetClawStatus(ctx context.Context, namespace string) (status string, url string, err error) {
+func (c *Client) GetClawStatus(ctx context.Context, namespace, instanceName string) (status string, url string, err error) {
 	claw := &clawv1alpha1.Claw{}
 	if err := c.Get(ctx, client.ObjectKey{
-		Name:      ClawInstanceName,
+		Name:      instanceName,
 		Namespace: namespace,
 	}, claw); err != nil {
 		return "", "", fmt.Errorf("failed to get Claw instance: %w", err)
