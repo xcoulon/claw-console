@@ -35,14 +35,12 @@ func validateInstanceName(instanceName string) error {
 // ConfigurationHandler wraps the Kubernetes client for Claw configuration operations
 type ConfigurationHandler struct {
 	k8sClient *k8s.Client
-	namespace string
 }
 
-// NewConfigurationHandler creates a new configuration handler with the given Kubernetes client and namespace
-func NewConfigurationHandler(k8sClient *k8s.Client, namespace string) *ConfigurationHandler {
+// NewConfigurationHandler creates a new configuration handler with the given Kubernetes client
+func NewConfigurationHandler(k8sClient *k8s.Client) *ConfigurationHandler {
 	return &ConfigurationHandler{
 		k8sClient: k8sClient,
-		namespace: namespace,
 	}
 }
 
@@ -84,23 +82,23 @@ func (h *ConfigurationHandler) HandleClaw(c *echo.Context) error {
 	}
 
 	// Ensure both resources exist (creates them if missing, ignores if they already exist)
-	if err := h.k8sClient.EnsureSecret(ctx, h.namespace, req.InstanceName, req.APIKey); err != nil {
-		slog.Error("failed to ensure secret exists", "namespace", h.namespace, "instance_name", req.InstanceName, "error", err)
+	if err := h.k8sClient.EnsureSecret(ctx, req.Namespace, req.InstanceName, req.APIKey); err != nil {
+		slog.Error("failed to ensure secret exists", "namespace", req.Namespace, "instance_name", req.InstanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to provision workspace resources. Please try again later.",
 			Status: "error",
 		})
 	}
 
-	if err := h.k8sClient.EnsureClaw(ctx, h.namespace, req.InstanceName); err != nil {
-		slog.Error("failed to ensure Claw CR exists", "namespace", h.namespace, "instance_name", req.InstanceName, "error", err)
+	if err := h.k8sClient.EnsureClaw(ctx, req.Namespace, req.InstanceName); err != nil {
+		slog.Error("failed to ensure Claw CR exists", "namespace", req.Namespace, "instance_name", req.InstanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:  "Failed to provision workspace resources. Please try again later.",
 			Status: "error",
 		})
 	}
 
-	slog.Info("provisioned Claw resources", "namespace", h.namespace, "instance_name", req.InstanceName)
+	slog.Info("provisioned Claw resources", "namespace", req.Namespace, "instance_name", req.InstanceName)
 
 	return c.JSON(http.StatusAccepted, models.ClawResponse{
 		InstanceName: req.InstanceName,
@@ -109,12 +107,20 @@ func (h *ConfigurationHandler) HandleClaw(c *echo.Context) error {
 	})
 }
 
-// HandleStatus processes GET requests to the /api/claw/:instanceName/status endpoint
+// HandleStatus processes GET requests to the /api/namespace/:namespace/claw/:instanceName/status endpoint
 func (h *ConfigurationHandler) HandleStatus(c *echo.Context) error {
 	ctx := context.Background()
 
-	// Get instance name from URL parameter
+	// Get namespace and instance name from URL parameters
+	namespace := c.Param("namespace")
 	instanceName := c.Param("instanceName")
+
+	if namespace == "" {
+		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error:  "Namespace is required",
+			Status: "error",
+		})
+	}
 
 	if instanceName == "" {
 		return c.JSON(http.StatusBadRequest, models.ErrorResponse{
@@ -132,7 +138,7 @@ func (h *ConfigurationHandler) HandleStatus(c *echo.Context) error {
 	}
 
 	// Get the Claw instance status and URL from Kubernetes
-	status, url, err := h.k8sClient.GetClawStatus(ctx, h.namespace, instanceName)
+	status, url, err := h.k8sClient.GetClawStatus(ctx, namespace, instanceName)
 	if err != nil {
 		slog.Error("failed to get Claw status", "instance_name", instanceName, "error", err)
 		return c.JSON(http.StatusInternalServerError, models.ErrorResponse{

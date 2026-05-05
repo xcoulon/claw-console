@@ -47,14 +47,6 @@ func runServer(cmd *cobra.Command, args []string) {
 	// Initialize logger with JSON output
 	logger.Init()
 
-	// Read and validate NAMESPACE environment variable
-	namespace := os.Getenv("NAMESPACE")
-	if namespace == "" {
-		slog.Error("NAMESPACE environment variable is required but not set")
-		os.Exit(1)
-	}
-	slog.Info("using namespace from environment", "namespace", namespace)
-
 	// Validate port range
 	if port < 1 || port > 65535 {
 		slog.Error("invalid port number", "port", port, "valid_range", "1-65535")
@@ -69,8 +61,8 @@ func runServer(cmd *cobra.Command, args []string) {
 	}
 	slog.Info("kubernetes client initialized successfully")
 
-	// Initialize handlers with Kubernetes client and namespace
-	configurationHandler := handlers.NewConfigurationHandler(k8sClient, namespace)
+	// Initialize handlers with Kubernetes client
+	configurationHandler := handlers.NewConfigurationHandler(k8sClient)
 
 	// Initialize Echo instance
 	e := echo.New()
@@ -90,8 +82,8 @@ func runServer(cmd *cobra.Command, args []string) {
 	// Register POST /api/claw route
 	e.POST("/api/claw", configurationHandler.HandleClaw)
 
-	// Register GET /api/claw/:instanceName/status route
-	e.GET("/api/claw/:instanceName/status", configurationHandler.HandleStatus)
+	// Register GET /api/namespace/:namespace/claw/:instanceName/status route
+	e.GET("/api/namespace/:namespace/claw/:instanceName/status", configurationHandler.HandleStatus)
 
 	// Health check endpoint
 	e.GET("/health", func(c *echo.Context) error {

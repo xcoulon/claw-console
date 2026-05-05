@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func newTestHandler(namespace string) *ConfigurationHandler {
+func newTestHandler() *ConfigurationHandler {
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
 	_ = clawv1alpha1.AddToScheme(scheme)
@@ -24,12 +24,12 @@ func newTestHandler(namespace string) *ConfigurationHandler {
 	fakeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
 	k8sClient := &k8s.Client{Client: fakeClient}
 
-	return NewConfigurationHandler(k8sClient, namespace)
+	return NewConfigurationHandler(k8sClient)
 }
 
 func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 	namespace := "test-partial-secret"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 	instanceName := "claw"
 
 	// Setup: Create only the secret (not the Claw CRD)
@@ -37,7 +37,7 @@ func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, instanceName, "test-key")
 
 	// Create request
-	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
+	reqBody := `{"namespace":"` + namespace + `","instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -59,7 +59,7 @@ func TestHandleClaw_PartialState_OnlySecretExists(t *testing.T) {
 
 func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 	namespace := "test-partial-claw"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 	instanceName := "claw"
 
 	// Setup: Create only the Claw CRD (not the secret)
@@ -67,7 +67,7 @@ func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, instanceName)
 
 	// Create request
-	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
+	reqBody := `{"namespace":"` + namespace + `","instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -89,7 +89,7 @@ func TestHandleClaw_PartialState_OnlyClawExists(t *testing.T) {
 
 func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	namespace := "test-partial-idempotency"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 	instanceName := "claw"
 
 	ctx := context.Background()
@@ -98,7 +98,7 @@ func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 	_ = handler.k8sClient.CreateSecret(ctx, namespace, instanceName, "test-key")
 
 	// First request - should reconcile
-	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
+	reqBody := `{"namespace":"` + namespace + `","instanceName":"claw","apiKey":"test-api-key"}`
 	req1 := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req1.Header.Set("Content-Type", "application/json")
 	rec1 := httptest.NewRecorder()
@@ -126,7 +126,7 @@ func TestHandleClaw_PartialState_Idempotency(t *testing.T) {
 
 func TestHandleClaw_BothResourcesExist_Idempotent(t *testing.T) {
 	namespace := "test-both-exist"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 	instanceName := "claw"
 
 	// Setup: Create both secret and Claw CRD (simulating existing resources)
@@ -135,7 +135,7 @@ func TestHandleClaw_BothResourcesExist_Idempotent(t *testing.T) {
 	_ = handler.k8sClient.CreateClaw(ctx, namespace, instanceName)
 
 	// Create request
-	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
+	reqBody := `{"namespace":"` + namespace + `","instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -153,13 +153,13 @@ func TestHandleClaw_BothResourcesExist_Idempotent(t *testing.T) {
 
 func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 	namespace := "test-new"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 	instanceName := "claw"
 
 	// Setup: No existing resources
 
 	// Create request
-	reqBody := `{"instanceName":"claw","apiKey":"test-api-key"}`
+	reqBody := `{"namespace":"` + namespace + `","instanceName":"claw","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -184,7 +184,7 @@ func TestHandleClaw_NeitherResourceExists_CreatesNew(t *testing.T) {
 
 func TestHandleClaw_DuplicateRequest_Idempotent(t *testing.T) {
 	namespace := "test-duplicate"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 	instanceName := "claw"
 
 	// Setup: Create resources (simulating previous successful configuration)
@@ -223,10 +223,10 @@ func TestHandleClaw_DuplicateRequest_Idempotent(t *testing.T) {
 
 func TestHandleClaw_EmptyInstanceName_UsesDefault(t *testing.T) {
 	namespace := "test-empty-instance-name"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 
 	// Create request with empty instance name - should use default "claw"
-	reqBody := `{"instanceName":"","apiKey":"test-api-key"}`
+	reqBody := `{"namespace":"` + namespace + `","instanceName":"","apiKey":"test-api-key"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -244,7 +244,7 @@ func TestHandleClaw_EmptyInstanceName_UsesDefault(t *testing.T) {
 
 func TestHandleClaw_InvalidInstanceName_ReturnsBadRequest(t *testing.T) {
 	namespace := "test-invalid-instance-name"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 
 	// Test cases for invalid instance names
 	testCases := []struct {
@@ -260,7 +260,7 @@ func TestHandleClaw_InvalidInstanceName_ReturnsBadRequest(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			reqBody := `{"instanceName":"` + tc.instanceName + `","apiKey":"test-api-key"}`
+			reqBody := `{"namespace":"` + namespace + `","instanceName":"` + tc.instanceName + `","apiKey":"test-api-key"}`
 			req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
@@ -280,10 +280,10 @@ func TestHandleClaw_InvalidInstanceName_ReturnsBadRequest(t *testing.T) {
 
 func TestHandleClaw_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 	namespace := "test-empty-api-key"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 
 	// Create request with empty API key
-	reqBody := `{"instanceName":"instance","apiKey":""}`
+	reqBody := `{"namespace":"` + namespace + `","instanceName":"instance","apiKey":""}`
 	req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -301,7 +301,7 @@ func TestHandleClaw_EmptyAPIKey_ReturnsBadRequest(t *testing.T) {
 
 func TestHandleStatus_WithInstanceName(t *testing.T) {
 	namespace := "test-status-polling"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 	instanceName := "claw"
 
 	// Setup: Create resources
@@ -318,14 +318,14 @@ func TestHandleStatus_WithInstanceName(t *testing.T) {
 
 func TestHandleClaw_ConcurrentRequests_SameInstance(t *testing.T) {
 	namespace := "test-concurrent"
-	handler := newTestHandler(namespace)
+	handler := newTestHandler()
 
 	done := make(chan int, 3)
 
 	// Simulate 3 concurrent requests with the same instance name
 	for range 3 {
 		go func() {
-			reqBody := `{"instanceName":"instance","apiKey":"test-api-key"}`
+			reqBody := `{"namespace":"` + namespace + `","instanceName":"instance","apiKey":"test-api-key"}`
 			req := httptest.NewRequest(http.MethodPost, "/api/signup", strings.NewReader(reqBody))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()

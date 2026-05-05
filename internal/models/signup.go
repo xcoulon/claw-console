@@ -2,6 +2,7 @@ package models
 
 // ClawRequest represents the incoming Claw configuration request
 type ClawRequest struct {
+	Namespace    string `json:"namespace"`
 	InstanceName string `json:"instanceName"`
 	APIKey       string `json:"apiKey"`
 }

@@ -13,6 +13,7 @@ import {
 // Handles client-side validation and displays success feedback
 export const ConfigurationForm = () => {
   // Form field values
+  const [namespace, setNamespace] = useState('xavier-claw');
   const [instanceName, setInstanceName] = useState('claw');
   const [apiKey, setApiKey] = useState('');
 
@@ -58,7 +59,7 @@ export const ConfigurationForm = () => {
     }
 
     try {
-      const response = await fetch(`/api/claw/${instanceName}/status`);
+      const response = await fetch(`/api/namespace/${namespace}/claw/${instanceName}/status`);
 
       if (response.status === 200) {
         // Provisioning complete
@@ -148,6 +149,7 @@ export const ConfigurationForm = () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          namespace: namespace.trim(),
           instanceName: instanceName.trim(),
           apiKey: apiKey.trim(),
         }),
@@ -196,6 +198,23 @@ export const ConfigurationForm = () => {
       )}
 
       <Form onSubmit={handleSubmit}>
+        <FormGroup
+          label="Namespace"
+          isRequired
+          fieldId="namespace"
+        >
+          <TextInput
+            isRequired
+            type="text"
+            id="namespace"
+            name="namespace"
+            value={namespace}
+            onChange={(_event, value) => setNamespace(value)}
+            validated="default"
+            isDisabled
+          />
+        </FormGroup>
+        
         <FormGroup
           label="Instance Name"
           isRequired
