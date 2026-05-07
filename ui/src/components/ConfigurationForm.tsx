@@ -106,10 +106,18 @@ export const ConfigurationForm = () => {
     pollingIntervalRef.current = window.setInterval(pollStatus, 1000);
   };
 
-  // Navigate to provisioned workspace URL
+  // Navigate to device pairing URL
   const handleNavigation = () => {
     if (provisioningUrl) {
-      window.open(provisioningUrl, '_blank');
+      // Transform workspace URL to device pairing URL
+      // Extract base URL and token fragment, then construct device pairing URL with token
+      const hashIndex = provisioningUrl.indexOf('#');
+      if (hashIndex !== -1) {
+        const baseUrl = provisioningUrl.substring(0, hashIndex);
+        const tokenFragment = provisioningUrl.substring(hashIndex); // includes #
+        const devicePairingUrl = `${baseUrl}/integration/device-pairing/${tokenFragment}`;
+        window.location.href = devicePairingUrl;
+      }
     }
   };
 
@@ -265,7 +273,7 @@ export const ConfigurationForm = () => {
           onClick={provisioningUrl ? handleNavigation : undefined}
           icon={isLoading ? <Spinner size="md" /> : undefined}
         >
-          {isLoading ? 'Processing' : provisioningUrl ? 'Go to OpenClaw UI' : 'Submit'}
+          {isLoading ? 'Processing' : provisioningUrl ? 'Go to Device Pairing' : 'Submit'}
         </Button>
       </Form>
     </div>
